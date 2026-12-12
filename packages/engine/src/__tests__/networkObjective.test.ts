@@ -362,6 +362,62 @@ describe('Network V2 objective-gradient updates', () => {
         expect(network.createCheckpoint().vWeights[0][0]).toBeCloseTo(0.001, 12);
     });
 
+    it.each([
+        [null, -3, -4],
+        [2.5, -1.5, -2],
+        [Number.MIN_VALUE, -0, -0],
+    ] as const)('captures exact legacy Adam gradients with clip %s', (gradientClip, weight, bias) => {
+        const network = makeNetwork({ inputSize: 2 });
+        // The raw gradient has norm 5. At MIN_VALUE the scale underflows to
+        // zero; multiplication must retain the sign of each nonzero input.
+        network.trainBatch([[0.75, 0]], [[2]], {
+            learningRate: 0.1, batchSize: 1, lossType: 'mse', optimizer: 'adam',
+            momentum: 0, regularization: 'none', regularizationRate: 0, gradientClip,
+        });
+        const recent = network.getRecentGradientSnapshot();
+        expect(recent.weightGradients[0][0][0]).toBe(weight);
+        expect(recent.weightGradients[0][0][1]).toBe(0);
+        expect(recent.biasGradients[0][0]).toBe(bias);
+        expect(network.getWeightGrads()).toEqual([[[0, 0]]]);
+        expect(network.getBiasGrads()).toEqual([[0]]);
+    });
+
+    it('preserves warm legacy Adam state through a late failure, retry and restore', () => {
+        const training: TrainingConfig = {
+            learningRate: 0.1, batchSize: 1, lossType: 'mse', optimizer: 'adam',
+            momentum: 0, regularization: 'none', regularizationRate: 0, gradientClip: 2.5,
+        };
+        const network = makeNetwork({ inputSize: 2 });
+        network.trainBatch([[0.75, 0]], [[2]], training);
+        const checkpoint = network.createCheckpoint();
+        const recent = network.getRecentGradientSnapshot();
+        const control = makeNetwork({ inputSize: 2 });
+        control.restoreCheckpoint(checkpoint);
+
+        // The second weight is still zero, so only its proposed variance
+        // overflows, after a finite bias and first weight have been staged.
+        expect(() => network.trainBatch([[0.25, 1e156]], [[1]], { ...training, gradientClip: null }))
+            .toThrow(NonFiniteNumericalError);
+        expect(network.createCheckpoint()).toEqual(control.createCheckpoint());
+        expect(network.getRecentGradientSnapshot()).toEqual(recent);
+        expect(network.getRevision()).toBe(recent.revision);
+        expect(network.getWeightGrads()).toEqual([[[0, 0]]]);
+        expect(network.getBiasGrads()).toEqual([[0]]);
+
+        const resume = (model: Network) => {
+            model.applyGradients(training, 1);
+            // A zero gradient must still decay the existing moments.
+            expect(model.getWeight(0, 0, 0)).not.toBe(checkpoint.weights[0][0]);
+            expect(snapshotNorm(model.getRecentGradientSnapshot())).toBe(0);
+            model.trainBatch([[0.5, -1]], [[-3]], training);
+            return model.createCheckpoint();
+        };
+        const expected = resume(control);
+        expect(resume(network)).toEqual(expected);
+        network.restoreCheckpoint(checkpoint);
+        expect(resume(network)).toEqual(expected);
+    });
+
     it('does not reject finite Adam values when their diagnostic sum overflows', () => {
         const network = makeNetwork();
         network.setWeight(0, 0, 0, 1e308);

@@ -1413,36 +1413,60 @@ export class Network {
                 }
             }
         } else {
+            let regularizedSumSquares = 0;
+            let regularizedSquareUnderflow = false;
             for (let layer = 0; layer < this.weightGrads.length; layer++) {
                 const weights = this.weights[layer];
                 const gradients = this.weightGrads[layer];
                 for (let index = 0; index < gradients.length; index++) {
                     const dataGradient = gradients[index] * inverseCount;
-                    if (!Number.isFinite(dataGradient)) {
-                        throw new NonFiniteNumericalError(
-                            `weightGradients[${layer}][${index}]`,
-                            dataGradient,
-                        );
-                    }
                     const penaltyGradient = regularization === 'l2'
                         ? regularizationRate * weights[index]
                         : regularizationRate * Math.sign(weights[index]);
-                    if (!Number.isFinite(penaltyGradient)) {
-                        throw new NonFiniteNumericalError(
-                            `penaltyGradient[${layer}][${index}]`,
-                            penaltyGradient,
-                        );
-                    }
                     const combinedGradient = dataGradient + penaltyGradient;
                     if (!Number.isFinite(combinedGradient)) {
+                        // A finite sum implies both summands are finite. On
+                        // failure, keep the prior diagnostic order and value.
+                        if (!Number.isFinite(dataGradient)) {
+                            throw new NonFiniteNumericalError(
+                                `weightGradients[${layer}][${index}]`,
+                                dataGradient,
+                            );
+                        }
+                        if (!Number.isFinite(penaltyGradient)) {
+                            throw new NonFiniteNumericalError(
+                                `penaltyGradient[${layer}][${index}]`,
+                                penaltyGradient,
+                            );
+                        }
                         throw new NonFiniteNumericalError(
                             `combinedGradient[${layer}][${index}]`,
                             combinedGradient,
                         );
                     }
                     gradients[index] = combinedGradient;
-                    if (combinedGradient !== 0) hasNonZeroGradient = true;
-                    if (totalNorm !== null) addGradientNormValue(totalNorm, combinedGradient);
+                    if (combinedGradient !== 0) {
+                        hasNonZeroGradient = true;
+                        if (totalNorm !== null) {
+                            const square = combinedGradient * combinedGradient;
+                            regularizedSumSquares += square;
+                            regularizedSquareUnderflow ||= square === 0;
+                        }
+                    }
+                }
+            }
+            if (totalNorm !== null) {
+                if (regularizedSquareUnderflow || !Number.isFinite(regularizedSumSquares)) {
+                    // Nonnegative squares cannot recover from overflow. For
+                    // either range exception, replay the normalized weights
+                    // in order through the original scaled accumulation.
+                    for (const gradients of this.weightGrads) {
+                        for (let index = 0; index < gradients.length; index++) {
+                            addGradientNormValue(totalNorm, gradients[index]);
+                        }
+                    }
+                } else {
+                    totalNorm.sumSquares = regularizedSumSquares;
                 }
             }
         }
