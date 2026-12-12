@@ -29,7 +29,7 @@ Main thread                          Worker (training.worker.ts)
     |                                          |
     |<- port1: snapshot { runId, snapshotId, scalars, ... } (repeat)
     |                                          |
-    |-- port1: frameAck ---------------------->|   (releases back-pressure gate)
+    |-- port1: frameAck { runId, snapshotId } >|   (releases back-pressure gate)
     |<- port1: snapshot ... -------------------|
     |                                          |
     |-- port1: stopTraining ----------------> |
@@ -172,6 +172,7 @@ main-thread pauses currently set their reason locally in `useTraining.ts`.
 |---|---|---|
 | `type` | `'status'` | Discriminator |
 | `runId` | `number` | Current run ID |
+| `modelRevision` | `number` | Worker revision when status was issued. Older statuses cannot supersede a committed Step, Restore or Branch. |
 | `status` | `'idle' \| 'running' \| 'paused'` | New training status |
 | `pauseReason` | `PauseReason \| null?` | Optional reason for a paused/idle status. P0B worker runtime uses `'diverged'` for non-finite loss. |
 
@@ -278,22 +279,23 @@ limited trajectory guarantee.
 | Field | Type | Description |
 |---|---|---|
 | `type` | `'frameAck'` | Discriminator |
+| `runId` | `number` | Positive generation identifier from the consumed snapshot |
+| `snapshotId` | `number` | Positive per-generation identifier from that same snapshot |
 
-Sent by the main thread after a snapshot has been applied to the frame buffer.
-Releases the worker's back-pressure gate so the next snapshot may be posted.
+Sent after consuming or discarding a frame. An untagged acknowledgement is invalid.
 
 ## Back-pressure Contract
 
-1. Worker sets `state.awaitingAck = true` immediately before each `postMessage`
-   for a `snapshot`.
-2. While `awaitingAck` is `true`, training continues but snapshot posting is
-   skipped (UI coalesces to its render rate).
-3. On `frameAck`, the worker clears `awaitingAck`, allowing the next snapshot.
-4. On `stopTraining`, `reset`, or any path that calls `stopInternalLoop()`, the
-   gate is reset unconditionally so a subsequent `startTraining` never stalls
-   waiting for a `frameAck` that will never arrive.
-5. **Errors are never gated.** `postError()` posts directly to `streamPort`
-   regardless of `awaitingAck` state.
+1. A training tick reserves one live-frame lease before asynchronous projection.
+   A completed producer records its exact snapshot ID on the lease before posting.
+2. Training may advance while the lease is held, but another live producer cannot begin.
+3. Only the matching `(runId, snapshotId)` releases it. A delayed ACK for a paused
+   refresh, a prior generation, or a previous Play session cannot release a newer frame.
+4. Stop invalidates both the lease and pending tick ownership. When a requested grid
+   is still stale, a manual stop publishes it before sending the paused status.
+5. Errors bypass back-pressure. A direct Step fences earlier visual revisions;
+   same-generation Restore and Branch also fence earlier scientific evidence, checking
+   the live signal, paired evaluation, and each artifact independently.
 
 ## Frame Version Behavior
 

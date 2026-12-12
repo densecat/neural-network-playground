@@ -59,6 +59,7 @@ let _workerReadiness: WorkerReadinessState | null = null;
 let _currentRunId = 0;
 let _latestSnapshotId = -1;
 let _minimumSnapshotRevision = 0;
+let _minimumEvidenceRevision = 0;
 let _rafId: number | null = null;
 let _frameApplicationBlocked = false;
 let _pendingSnapshot: WorkerToMainMessage | null = null;
@@ -361,6 +362,14 @@ async function setUpStreamChannelOnce(): Promise<void> {
 
 // ── Message Handling ──
 
+function acknowledgeFrame({ runId, snapshotId }: WorkerSnapshotMessage): void {
+    // Paused refreshes and older Play sessions can have messages in flight
+    // when a new frame is being produced. Only its exact ACK frees that slot.
+    _streamPort?.postMessage({
+        type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION, runId, snapshotId,
+    } satisfies MainToWorkerCommand);
+}
+
 function handleWorkerMessage(value: unknown): void {
     // Validate message shape before processing.
     let msg: WorkerToMainMessage | null = null;
@@ -386,7 +395,11 @@ function handleWorkerMessage(value: unknown): void {
         }
         const generationId = evidenceGenerationId(evidence);
         if (generationId !== _currentRunId) return;
-        if (_onSnapshot) _onSnapshot(evidence);
+        // A Restore/Branch replaces history even within one generation. Stream
+        // and RPC delivery are independent, and members of one evidence
+        // envelope can refer to different valid revisions.
+        const retained = evidenceAtOrAfter(evidence, _minimumEvidenceRevision);
+        if (retained) _onSnapshot?.(retained);
         return;
     }
 
@@ -405,6 +418,8 @@ function handleWorkerMessage(value: unknown): void {
     // Error messages always surface — even from stale runs — so async failures
     // after a reset are never silently dropped.
     if (msg.type !== 'error' && msg.runId < _currentRunId) return;
+    if (msg.type === 'status' && (msg.runId !== _currentRunId
+        || (msg.modelRevision ?? 0) < _minimumSnapshotRevision)) return;
 
     if (msg.type === 'snapshot') {
         const snapshot = snapshotWithFrozenArtifactProvenance(msg);
@@ -413,10 +428,7 @@ function handleWorkerMessage(value: unknown): void {
                 || snapshot.model.generationId !== snapshot.runId
                 || !Number.isSafeInteger(snapshot.model.revision)
                 || snapshot.model.revision < 0) {
-                if (_streamPort) _streamPort.postMessage({
-                    type: 'frameAck',
-                    protocolVersion: WORKER_PROTOCOL_VERSION,
-                });
+                acknowledgeFrame(snapshot);
                 emitWorkerError('Received strict snapshot without a valid current model revision');
                 return;
             }
@@ -424,10 +436,7 @@ function handleWorkerMessage(value: unknown): void {
                 // Comlink replies and stream-port messages use independent
                 // channels. A pre-restore frame can therefore arrive after
                 // the restore RPC; acknowledge it without making it visible.
-                if (_streamPort) _streamPort.postMessage({
-                    type: 'frameAck',
-                    protocolVersion: WORKER_PROTOCOL_VERSION,
-                });
+                acknowledgeFrame(snapshot);
                 return;
             }
         }
@@ -461,6 +470,26 @@ function describeMalformedMessage(value: unknown): string {
     } catch {
         return '[unserializable message]';
     }
+}
+
+function evidenceAtOrAfter(
+    message: WorkerEvidenceMessageV2,
+    floor: number,
+): WorkerEvidenceMessageV2 | null {
+    if (floor === 0) return message;
+    const live = message.liveSignal;
+    const pair = message.latestEvaluation;
+    const artifacts = Object.entries(message.artifacts ?? {})
+        .filter(([, item]) => item.model.revision >= floor);
+    if ((!live || live.model.revision < floor) && (!pair || pair.model.revision < floor)
+        && artifacts.length === 0) return null;
+    return {
+        type: 'evidence',
+        protocolVersion: WORKER_PROTOCOL_VERSION,
+        ...(live && live.model.revision >= floor ? { liveSignal: live } : {}),
+        ...(pair && pair.model.revision >= floor ? { latestEvaluation: pair } : {}),
+        ...(artifacts.length ? { artifacts: Object.fromEntries(artifacts) } : {}),
+    };
 }
 
 function evidenceGenerationId(message: WorkerEvidenceMessageV2): number {
@@ -727,12 +756,7 @@ function applyPendingSnapshotMessage(msg: WorkerToMainMessage): void {
     } finally {
         // Ack snapshots to release the worker's back-pressure gate. Status/
         // error messages bypass the gate, so they don't need an ack.
-        if (msg.type === 'snapshot' && _streamPort) {
-            _streamPort.postMessage({
-                type: 'frameAck',
-                protocolVersion: WORKER_PROTOCOL_VERSION,
-            });
-        }
+        if (msg.type === 'snapshot') acknowledgeFrame(msg);
     }
 }
 
@@ -800,6 +824,7 @@ export function newRun(): number {
     _currentRunId++;
     _latestSnapshotId = -1;
     _minimumSnapshotRevision = 0;
+    _minimumEvidenceRevision = 0;
     _frameApplicationBlocked = false;
     _pendingSnapshot = null;
     clearSharedBuffersIfRunMismatch();
@@ -813,6 +838,7 @@ export function newRunTo(targetRunId: number): void {
     _currentRunId = targetRunId;
     _latestSnapshotId = -1;
     _minimumSnapshotRevision = 0;
+    _minimumEvidenceRevision = 0;
     _frameApplicationBlocked = false;
     _pendingSnapshot = null;
     clearSharedBuffersIfRunMismatch();
@@ -827,6 +853,7 @@ export function newRunTo(targetRunId: number): void {
 export function discardPendingSnapshot(
     runId: number,
     minimumRevision?: number,
+    operation: 'restore' | 'step' = 'restore',
 ): boolean {
     if (runId !== _currentRunId) return false;
     if (minimumRevision !== undefined) {
@@ -834,15 +861,18 @@ export function discardPendingSnapshot(
             throw new RangeError('minimum snapshot revision must be a non-negative safe integer');
         }
         _minimumSnapshotRevision = Math.max(_minimumSnapshotRevision, minimumRevision);
+        if (operation === 'restore') {
+            _minimumEvidenceRevision = Math.max(_minimumEvidenceRevision, minimumRevision);
+        }
     }
     if (_pendingSnapshot?.type !== 'snapshot' || _pendingSnapshot.runId !== runId) {
         return false;
     }
+    // A current equal-revision visual refresh is still valid.
+    if (minimumRevision !== undefined && _pendingSnapshot.model.revision >= minimumRevision) return false;
+    const snapshot = _pendingSnapshot;
     _pendingSnapshot = null;
-    if (_streamPort) _streamPort.postMessage({
-        type: 'frameAck',
-        protocolVersion: WORKER_PROTOCOL_VERSION,
-    });
+    acknowledgeFrame(snapshot);
     return true;
 }
 
@@ -898,6 +928,7 @@ export function terminateWorker(): void {
     _currentRunId = 0;
     _latestSnapshotId = -1;
     _minimumSnapshotRevision = 0;
+    _minimumEvidenceRevision = 0;
     _frameApplicationBlocked = false;
     _pendingSnapshot = null;
     _onSnapshot = null;

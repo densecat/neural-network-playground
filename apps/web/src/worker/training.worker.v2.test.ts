@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     Network,
+    NonFiniteNumericalError,
     PRNG,
     softmax,
 } from '@nn-playground/engine';
@@ -138,7 +139,7 @@ function requestForPrepared(
     };
 }
 
-function createCapturingPort(): {
+function createCapturingPort(transfer = false): {
     messages: unknown[];
     dispatch: (data: unknown) => void;
     port: MessagePort;
@@ -150,7 +151,9 @@ function createCapturingPort(): {
             listener = callback;
         }),
         start: vi.fn(),
-        postMessage: vi.fn((message: unknown) => messages.push(message)),
+        postMessage: vi.fn((message: unknown, buffers: Transferable[] = []) => {
+            messages.push(transfer ? structuredClone(message, { transfer: buffers }) : message);
+        }),
     } as unknown as MessagePort;
     return {
         messages,
@@ -1287,7 +1290,8 @@ describe('training worker scientific-trust V2 boundary', () => {
         expect(getV2CheckpointTimelineForTests().checkpoints).toHaveLength(1);
 
         capture.dispatch({ type: 'updateSpeed', protocolVersion: WORKER_PROTOCOL_VERSION, stepsPerFrame: 1 });
-        capture.dispatch({ type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION });
+        const delivered = snapshotMessages(capture.messages).at(-1)!;
+        capture.dispatch({ type: 'frameAck', runId: delivered.runId, snapshotId: delivered.snapshotId });
         await vi.advanceTimersByTimeAsync(20);
 
         history = workerApi.getMetricHistoryV2();
@@ -1394,6 +1398,181 @@ describe('training worker scientific-trust V2 boundary', () => {
             },
         });
         expect(workerApi.getMetricHistoryV2().trendHistory).toEqual([]);
+    });
+
+    it.each([false, true])('flattens and transfers a single finite parameter pair (isolated: %s)', async (isolated) => {
+        vi.stubGlobal('crossOriginIsolated', isolated);
+        const fixtures = await createScientificTrustFixtures();
+        const none = { ...DEFAULT_DEMAND, needDecisionBoundary: false, needNeuronGrids: false };
+        const capture = createCapturingPort(true);
+        workerApi.setStreamPort(capture.port);
+        workerApi.updateDemand(none);
+        await workerApi.initializeExperimentV2(withFreshId(fixtures.request));
+        const weights = vi.spyOn(Network.prototype, 'getWeightsFlat');
+        const biases = vi.spyOn(Network.prototype, 'getBiasesFlat');
+        workerApi.updateDemand({ ...none, needDecisionBoundary: true, needNeuronGrids: true });
+        await flushMicrotasks();
+        const frame = snapshotMessages(capture.messages).at(-1)!;
+        expect(frame.model.step).toBe(0);
+        expect(frame.sharedSeq !== undefined).toBe(isolated);
+        expect(weights).toHaveBeenCalledTimes(1);
+        expect(biases).toHaveBeenCalledTimes(1);
+        expect(weights.mock.results[0].value.buffer.byteLength).toBe(0);
+        expect(biases.mock.results[0].value.byteLength).toBe(0);
+        expect(frame.weights!.length).toBeGreaterThan(0);
+        expect(frame.biases!.length).toBeGreaterThan(0);
+        expect(frame.weights!.every(Number.isFinite)).toBe(true);
+        expect(frame.biases!.every(Number.isFinite)).toBe(true);
+    });
+
+    it('rejects unrepresentable parameters before writing any shared plot or posting a snapshot', async () => {
+        vi.stubGlobal('crossOriginIsolated', true);
+        const capture = createCapturingPort(true);
+        workerApi.setStreamPort(capture.port);
+        const fixtures = await createScientificTrustFixtures();
+        const none = { ...DEFAULT_DEMAND, needDecisionBoundary: false, needNeuronGrids: false };
+        workerApi.updateDemand(none);
+        capture.messages.length = 0;
+        await workerApi.initializeExperimentV2(withFreshId(fixtures.request));
+        const handshake = capture.messages.find((v) => (v as { type: string }).type === 'sharedBuffers');
+        const control = new Int32Array((handshake as { control: SharedArrayBuffer }).control);
+        const before = control.slice();
+        vi.spyOn(Network.prototype, 'getBiasesFlat').mockImplementationOnce(() => {
+            throw new NonFiniteNumericalError('biases[0][0]', Infinity);
+        });
+        workerApi.updateDemand({ ...none, needDecisionBoundary: true, needNeuronGrids: true });
+        await flushMicrotasks(20);
+        expect(control).toEqual(before);
+        expect(snapshotMessages(capture.messages)).toHaveLength(0);
+        expect(capture.messages).toContainEqual(expect.objectContaining({
+            type: 'status', status: 'paused', pauseReason: 'diverged',
+        }));
+    });
+
+    it('never allocates or announces scalar shared buffers for multiclass transport', async () => {
+        vi.stubGlobal('crossOriginIsolated', true);
+        const capture = createCapturingPort(true);
+        workerApi.setStreamPort(capture.port);
+        const none = { ...DEFAULT_DEMAND, needDecisionBoundary: false, needNeuronGrids: false };
+        workerApi.updateDemand(none);
+        const preset = PREPARED_PRESETS.find((entry) => entry.id === 'three-class-clusters')!;
+        capture.messages.length = 0;
+        const shared = vi.spyOn(globalThis, 'SharedArrayBuffer');
+        await workerApi.initializeExperimentV2(requestForPrepared(preset.prepared));
+        workerApi.updateDemand({ ...none, needDecisionBoundary: true, needNeuronGrids: true });
+        await flushMicrotasks();
+        const frame = snapshotMessages(capture.messages).at(-1)!;
+        expect(frame.neuronGrids!.length).toBeGreaterThan(0);
+        expect(frame.multiclassClassGrid!.length).toBeGreaterThan(0);
+        expect(frame.sharedSeq).toBeUndefined();
+        expect(capture.messages).not.toContainEqual(expect.objectContaining({ type: 'sharedBuffers' }));
+        expect(shared).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])('reuses only plots proven committed at the current revision and basis (multiclass: %s)', async (multi) => {
+        vi.stubGlobal('crossOriginIsolated', false);
+        const capture = createCapturingPort(true);
+        workerApi.setStreamPort(capture.port);
+        const none = { ...DEFAULT_DEMAND, needDecisionBoundary: false, needNeuronGrids: false };
+        const both = { ...none, needDecisionBoundary: true, needNeuronGrids: true };
+        workerApi.updateDemand(none);
+        const preset = PREPARED_PRESETS.find((entry) => entry.id === 'three-class-clusters')!;
+        const request = multi ? requestForPrepared(preset.prepared)
+            : withFreshId((await createScientificTrustFixtures()).request);
+        await workerApi.initializeExperimentV2(request);
+        workerApi.updateDemand(both);
+        await flushMicrotasks();
+        const first = snapshotMessages(capture.messages).at(-1)!;
+        const retained = {
+            decisionBoundary: first.artifacts!.decisionBoundary!,
+            neuronGrids: first.artifacts!.neuronGrids!,
+        };
+        const history = workerApi.getMetricHistoryV2();
+        const scalar = vi.spyOn(Network.prototype, 'predictGridWithNeuronsInto');
+        const classes = vi.spyOn(Network.prototype, 'predictMulticlassBoundaryInto');
+        for (let i = 0; i < 5; i++) {
+            workerApi.updateDemand(none);
+            workerApi.updateDemand(both, structuredClone(retained));
+            await flushMicrotasks();
+        }
+        expect(snapshotMessages(capture.messages)).toHaveLength(1);
+        expect(scalar).not.toHaveBeenCalled();
+        expect(classes).not.toHaveBeenCalled();
+        expect(workerApi.getMetricHistoryV2()).toEqual(history);
+        workerApi.updateDemand(none);
+        workerApi.updateDemand(both, { decisionBoundary: retained.decisionBoundary });
+        await flushMicrotasks();
+        expect(snapshotMessages(capture.messages)).toHaveLength(2);
+        workerApi.updateDemand(none);
+        workerApi.updateDemand(both, {
+            ...retained, neuronGrids: { ...retained.neuronGrids, basis: {
+                kind: 'prediction-grid', pointCount: 4, domain: [-1, 1, -1, 1],
+            } },
+        });
+        await flushMicrotasks();
+        expect(snapshotMessages(capture.messages)).toHaveLength(3);
+        workerApi.updateDemand(none);
+        await workerApi.stepExperimentV2(1, 'current');
+        workerApi.updateDemand(both, retained);
+        await flushMicrotasks();
+        const after = snapshotMessages(capture.messages);
+        expect(after).toHaveLength(4);
+        expect(after.at(-1)?.artifacts?.neuronGrids?.model.revision).toBe(1);
+        expect(after.at(-1)?.artifacts?.decisionBoundary?.model.revision).toBe(1);
+    });
+
+    it('publishes requested plots when Pause cancels the next tick after a demand change', async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('crossOriginIsolated', false);
+        const capture = createCapturingPort();
+        workerApi.setStreamPort(capture.port);
+        workerApi.updateDemand({ ...DEFAULT_DEMAND, needDecisionBoundary: false, needNeuronGrids: false });
+        const fixtures = await createScientificTrustFixtures();
+        await workerApi.initializeExperimentV2(withFreshId(fixtures.request));
+        capture.dispatch({ type: 'startTraining', stepsPerFrame: 5 });
+        await vi.advanceTimersByTimeAsync(20);
+        const first = snapshotMessages(capture.messages).at(-1)!;
+        expect(first.model?.step).toBe(5);
+        expect(first.artifacts?.neuronGrids).toBeUndefined();
+        capture.dispatch({ type: 'frameAck', runId: first.runId, snapshotId: first.snapshotId });
+        capture.dispatch({ type: 'updateDemand', demand: {
+            ...DEFAULT_DEMAND, needDecisionBoundary: true, needNeuronGrids: true,
+        } });
+        capture.dispatch({ type: 'stopTraining' });
+        await vi.advanceTimersByTimeAsync(100);
+        const last = snapshotMessages(capture.messages).at(-1)!;
+        expect(last.artifacts?.neuronGrids?.model).toEqual(first.model);
+        expect(last.artifacts?.decisionBoundary?.model).toEqual(first.model);
+        expect(evidenceMessages(capture.messages).at(-1)?.latestEvaluation?.model).toEqual(first.model);
+        expect(capture.messages.at(-1)).toMatchObject({ type: 'status', status: 'paused', modelRevision: 5 });
+    });
+
+    it('only frees a live snapshot lease for its exact generation and frame', async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('crossOriginIsolated', false);
+        const capture = createCapturingPort();
+        workerApi.setStreamPort(capture.port);
+        workerApi.updateDemand({ ...DEFAULT_DEMAND, needDecisionBoundary: false, needNeuronGrids: false });
+        const fixtures = await createScientificTrustFixtures();
+        await workerApi.initializeExperimentV2(withFreshId(fixtures.request));
+        workerApi.updateDemand({ ...DEFAULT_DEMAND, needDecisionBoundary: true, needNeuronGrids: true });
+        await flushMicrotasks();
+        const old = snapshotMessages(capture.messages).at(-1)!;
+        expect(old.model?.step).toBe(0);
+        capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
+        await vi.advanceTimersByTimeAsync(20);
+        const live = snapshotMessages(capture.messages).at(-1)!;
+        expect(live.model?.step).toBe(1);
+        capture.dispatch({ type: 'frameAck', runId: old.runId, snapshotId: old.snapshotId });
+        capture.dispatch({ type: 'frameAck', runId: live.runId + 1, snapshotId: live.snapshotId });
+        await vi.advanceTimersByTimeAsync(20);
+        expect(snapshotMessages(capture.messages)).toHaveLength(2);
+        expect(capture.messages).not.toContainEqual(expect.objectContaining({ type: 'worker-error' }));
+        capture.dispatch({ type: 'frameAck', runId: live.runId, snapshotId: live.snapshotId });
+        await vi.advanceTimersByTimeAsync(20);
+        expect(snapshotMessages(capture.messages)).toHaveLength(3);
+        capture.dispatch({ type: 'stopTraining' });
+        await flushMicrotasks();
     });
 
     it('refreshes newly visible paused grids without advancing model or evidence history', async () => {
@@ -1645,6 +1824,184 @@ describe('training worker scientific-trust V2 boundary', () => {
             dataset: pair.dataset,
             objectiveKey: pair.objectiveKey,
             basis: pair.test.basis,
+        });
+    });
+
+    it('does not let a pending producer publish into the next Play session of the same run', async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('crossOriginIsolated', false);
+        const fixtures = await createScientificTrustFixtures();
+        const capture = createCapturingPort();
+        workerApi.setStreamPort(capture.port);
+        await workerApi.initializeExperimentV2(withFreshId(fixtures.request));
+        workerApi.updateDemand({ ...DEFAULT_DEMAND, gridInterval: 1 });
+        workerApi.setWebGpuEnabled(true);
+        const gpu = createDeferredGpuReadback();
+        setGpuPredictorForTests(gpu.predictor);
+        capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
+        await vi.advanceTimersByTimeAsync(20);
+        expect(gpu.predictor.predictGridWithNeuronsInto).toHaveBeenCalledTimes(1);
+        capture.dispatch({ type: 'stopTraining' });
+        await flushMicrotasks();
+        workerApi.setWebGpuEnabled(false);
+        capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
+        await flushMicrotasks();
+        capture.messages.length = 0;
+        gpu.release();
+        await flushMicrotasks(20);
+        expect(capture.messages).toEqual([]);
+        await vi.advanceTimersByTimeAsync(20);
+        expect(snapshotMessages(capture.messages).map((frame) => frame.model.step)).toEqual([2]);
+        capture.dispatch({ type: 'stopTraining' });
+        await flushMicrotasks();
+    });
+
+    describe('optional GPU transport', () => {
+        async function setup() {
+            vi.useFakeTimers();
+            vi.stubGlobal('crossOriginIsolated', false);
+            const fixtures = await createScientificTrustFixtures();
+            const capture = createCapturingPort(true);
+            workerApi.setStreamPort(capture.port);
+            await workerApi.initializeExperimentV2(withFreshId(fixtures.request));
+            workerApi.updateDemand({ ...DEFAULT_DEMAND, gridInterval: 1 });
+            workerApi.setWebGpuEnabled(true);
+            return capture;
+        }
+
+        // Each advance covers one training tick and acknowledges only the
+        // frame actually delivered over the structured-clone transfer path.
+        async function drain(capture: ReturnType<typeof createCapturingPort>, ticks: number) {
+            const frames: WorkerSnapshotMessage[] = [];
+            for (let i = 0; i < ticks; i++) {
+                const before = capture.messages.length;
+                await vi.advanceTimersByTimeAsync(16);
+                for (const frame of snapshotMessages(capture.messages.slice(before))) {
+                    frames.push(frame);
+                    capture.dispatch({ type: 'frameAck', runId: frame.runId, snapshotId: frame.snapshotId });
+                }
+            }
+            return frames;
+        }
+
+        it('keeps CPU frames moving during one device setup and retries only after a toggle', async () => {
+            const capture = await setup();
+            const detection = deferred<DetectedGpuDevice | null>();
+            const detect = vi.fn(() => detection.promise);
+            setGpuInitializationForTests({ detect });
+            capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
+            const pending = await drain(capture, 5);
+            expect(pending.map((frame) => frame.model.step)).toEqual([1, 2, 3, 4, 5]);
+            expect(pending[0].artifacts?.decisionBoundary?.model).toEqual(pending[0].model);
+            expect(detect).toHaveBeenCalledTimes(1);
+            detection.resolve(null);
+            expect(await drain(capture, 5)).toHaveLength(5);
+            expect(detect).toHaveBeenCalledTimes(1);
+            workerApi.setWebGpuEnabled(false);
+            workerApi.setWebGpuEnabled(true);
+            expect(await drain(capture, 3)).toHaveLength(3);
+            expect(detect).toHaveBeenCalledTimes(2);
+            capture.dispatch({ type: 'stopTraining' });
+            await flushMicrotasks();
+        });
+
+        it('does not install an obsolete setup after GPU off and back on in the same run', async () => {
+            const capture = await setup();
+            const first = deferred<DetectedGpuDevice | null>();
+            const create = vi.fn();
+            const detect = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(null);
+            setGpuInitializationForTests({ detect, create });
+            capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
+            await drain(capture, 1);
+            workerApi.setWebGpuEnabled(false);
+            workerApi.setWebGpuEnabled(true);
+            first.resolve({} as DetectedGpuDevice);
+            await flushMicrotasks();
+            expect(create).not.toHaveBeenCalled();
+            expect(await drain(capture, 3)).toHaveLength(3);
+            expect(detect).toHaveBeenCalledTimes(2);
+            capture.dispatch({ type: 'stopTraining' });
+            await flushMicrotasks();
+        });
+
+        it('retires a hung readback without blocking the stream or exposing active buffers', async () => {
+            const capture = await setup();
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            const gpu = createDeferredGpuReadback();
+            const cpu = vi.spyOn(Network.prototype, 'predictGridWithNeuronsInto');
+            setGpuPredictorForTests(gpu.predictor);
+            capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
+            const frames = await drain(capture, 6);
+            expect(frames.length).toBeGreaterThanOrEqual(5);
+            expect(frames[0].artifacts?.neuronGrids?.model).toEqual(frames[0].model);
+            expect(frames.at(-1)?.model.step).toBe(6);
+            expect(gpu.predictor.dispose).toHaveBeenCalledTimes(1);
+            const [output, neurons] = gpu.predictor.predictGridWithNeuronsInto.mock.calls[0];
+            // Timeout must not transfer or reuse buffers a late device may still fill.
+            expect(output.byteLength).toBeGreaterThan(0);
+            expect(neurons.byteLength).toBeGreaterThan(0);
+            expect(Object.is(cpu.mock.calls[0][1], output)).toBe(false);
+            expect(Object.is(cpu.mock.calls[0][2], neurons)).toBe(false);
+            gpu.release();
+            const next = await drain(capture, 4);
+            expect(next.map((frame) => frame.model.step)).toEqual([7, 8, 9, 10]);
+            for (const frame of [...frames, ...next]) {
+                expect(frame.outputGrid?.includes(gpu.staleValue)).not.toBe(true);
+                expect(frame.neuronGrids?.includes(gpu.staleValue)).not.toBe(true);
+            }
+            expect(gpu.predictor.predictGridWithNeuronsInto).toHaveBeenCalledTimes(1);
+            expect(warn).toHaveBeenCalledTimes(1);
+            capture.dispatch({ type: 'stopTraining' });
+            await flushMicrotasks();
+        });
+
+        it('warns once and uses CPU after an operational GPU failure until reset', async () => {
+            const capture = await setup();
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            const gpu = createDeferredGpuReadback();
+            gpu.predictor.predictGridWithNeuronsInto.mockRejectedValue(new Error('readback unavailable'));
+            const detect = vi.fn().mockResolvedValue(null);
+            setGpuInitializationForTests({ detect });
+            setGpuPredictorForTests(gpu.predictor);
+            capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
+            const frames = await drain(capture, 8);
+            expect(frames).toHaveLength(8);
+            expect(frames.filter((frame) => frame.outputGrid)).toHaveLength(4);
+            expect(gpu.predictor.predictGridWithNeuronsInto).toHaveBeenCalledTimes(1);
+            expect(gpu.predictor.dispose).toHaveBeenCalledTimes(1);
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(detect).not.toHaveBeenCalled();
+            await workerApi.resetExperimentV2();
+            capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
+            await drain(capture, 4);
+            expect(detect).toHaveBeenCalledTimes(1);
+            capture.dispatch({ type: 'stopTraining' });
+            await flushMicrotasks();
+        });
+
+        it('keeps timely GPU results and rejects nonfinite output rather than masking it on CPU', async () => {
+            const capture = await setup();
+            const gpu = createDeferredGpuReadback();
+            gpu.predictor.predictGridWithNeuronsInto.mockImplementation(async (output, neurons) => {
+                output.fill(0.25);
+                neurons.fill(0.75);
+            });
+            const cpu = vi.spyOn(Network.prototype, 'predictGridWithNeuronsInto');
+            setGpuPredictorForTests(gpu.predictor);
+            capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
+            const frames = await drain(capture, 3);
+            expect(frames[0].outputGrid?.[0]).toBe(0.25);
+            expect(frames[2].neuronGrids?.[0]).toBe(0.75);
+            expect(frames[2].artifacts?.decisionBoundary?.model).toEqual(frames[2].model);
+            gpu.predictor.predictGridWithNeuronsInto.mockImplementation(async (output) => {
+                output.fill(Number.NaN);
+            });
+            const next = await drain(capture, 4);
+            expect(next.map((frame) => frame.model.step)).toEqual([4]);
+            expect(cpu).not.toHaveBeenCalled();
+            expect(capture.messages).toContainEqual(expect.objectContaining({
+                type: 'status', status: 'paused', pauseReason: 'diverged',
+            }));
         });
     });
 
@@ -2053,7 +2410,8 @@ describe('training worker scientific-trust V2 boundary', () => {
         await flushMicrotasks();
         await vi.advanceTimersByTimeAsync(20);
         capture.dispatch({ type: 'updateSpeed', protocolVersion: WORKER_PROTOCOL_VERSION, stepsPerFrame: 1 });
-        capture.dispatch({ type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION });
+        const delivered = snapshotMessages(capture.messages).at(-1)!;
+        capture.dispatch({ type: 'frameAck', runId: delivered.runId, snapshotId: delivered.snapshotId });
         await vi.advanceTimersByTimeAsync(20);
 
         const step50Pairs = workerApi.getMetricHistoryV2().evaluationHistory.filter(
@@ -2338,7 +2696,8 @@ describe('training worker scientific-trust V2 boundary', () => {
             statistics.mock.invocationCallOrder[0],
         );
 
-        capture.dispatch({ type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION });
+        const delivered = snapshotMessages(capture.messages).at(-1)!;
+        capture.dispatch({ type: 'frameAck', runId: delivered.runId, snapshotId: delivered.snapshotId });
         await vi.advanceTimersByTimeAsync(20);
         const snapshots = capture.messages.filter((message): message is WorkerSnapshotMessage => (
             typeof message === 'object'

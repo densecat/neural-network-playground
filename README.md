@@ -4,9 +4,18 @@ An interactive, browser-based neural network playground for learning — inspire
 
 Build, train, and inspect neural networks in a spacious data → network → prediction workspace. Every plot and metric comes from the local training engine. No account or server computation is required.
 
-![Neural Network Playground screenshot](https://raw.githubusercontent.com/DenseDevKev/neural-network-playground/main/screenshot.png)
+**[Open the playground](https://densecat.github.io/neural-network-playground/)**
+
+In the default **Circle** experiment, open **Results → Prediction** and press **Play**.
+Watch the colored regions change around the points. Press **Pause**, then **Step**
+to advance one training step at a time.
+
+![Circle experiment showing the data, network, and prediction side by side](screenshot.png)
 
 ## Features
+
+This guide describes `main`. The live demo can lag behind. To try the latest features,
+[run the project locally](#prerequisites).
 
 - **Eleven datasets** — Nine classification datasets (including Three-Class), plus Plane and Multi-Gauss regression.
 - **Unified Setup** — Edit Dataset, Network, and Training together; Apply commits one validated recipe and Cancel discards the draft.
@@ -67,7 +76,7 @@ and Inspect for paused diagnostics. Saved runs and Lessons are separate header
 destinations. The utility menu contains exports/imports, checkpoints, guidance,
 and help. Switching views or themes preserves the active training run.
 
-For a first experiment, choose **Train a single neuron** in Getting started.
+If **Train a single neuron** appears on the **Network** tab, select it.
 Apply the seeded setup, open **Results → Prediction**, and press **Step** three
 times to see the initially uniform prediction field separate into two colors.
 
@@ -95,7 +104,7 @@ local layout preferences migrate without deleting the old key or saved records.
 
 ```bash
 # Clone the repo
-git clone https://github.com/DenseDevKev/neural-network-playground.git
+git clone https://github.com/densecat/neural-network-playground.git
 cd neural-network-playground
 
 # Install dependencies
@@ -123,8 +132,7 @@ pnpm test:e2e:recovery # Exercise fault-enabled recovery; rebuild normally after
 
 ## Project status and roadmap
 
-`main` is the authoritative released product. Execution-branch work is not a
-release. The [complete Atelier plan](docs/superpowers/plans/2026-09-12-signal-atelier.md)
+The [complete Atelier plan](docs/superpowers/plans/2026-09-12-signal-atelier.md)
 and [feature acceptance checklist](docs/qa/signal-atelier-acceptance.md) describe
 this redesign. Historical plans and receipts remain under
 [plan reconciliation](docs/superpowers/README.md); dated measurements are not
@@ -133,13 +141,11 @@ current release proof.
 ## 🚢 Deployment
 
 The app is a fully static SPA — no backend and no runtime environment variables.
-A successful CI run for a pushed `main` SHA lets the `Deploy to GitHub Pages`
-workflow publish that exact tested commit; the
-[run for the PR #39 merge](https://github.com/DenseDevKev/neural-network-playground/actions/runs/34698692211)
-completed successfully. The repository does not commit a deployment receipt
-naming the live `page_url`, so this README does not state a live URL; the
-conventional project URL and the receipt rules are in
-[docs/deployment.md](docs/deployment.md). <!-- Owner: confirm the PR #39 deployment receipt and add the live URL here. -->
+On automatic releases, the [Pages workflow](https://github.com/densecat/neural-network-playground/actions/workflows/deploy.yml)
+publishes the exact `main` commit that passed CI. A merge alone does not update
+the demo. To verify a release, check the successful deployment job for the
+commit and the URL it returned.
+
 A private source repository would not make its Pages site private. The separate
 release-verification workflow never publishes the application. For self-hosting
 or custom base-path configuration, see [docs/deployment.md](docs/deployment.md).

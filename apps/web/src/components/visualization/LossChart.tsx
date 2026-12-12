@@ -14,6 +14,7 @@ export function deriveLossChartViewport(width: number) {
     const roundedWidth = Number.isFinite(width) ? Math.max(1, Math.round(width)) : 1;
     return { width: roundedWidth, height: Math.max(220, Math.min(360, Math.round(roundedWidth * 0.45))) };
 }
+const NO_TREND: readonly TrainingTrendPoint[] = [];
 const PADDING = { top: 24, right: 24, bottom: 42, left: 64 } as const;
 
 interface ScalarPoint {
@@ -87,7 +88,10 @@ function drawChart(
         }))
         : [];
     const all = [...trend, ...train, ...test, ...objective];
-    if (all.length === 0) return;
+    if (all.length === 0) {
+        ctx.clearRect(0, 0, width, height);
+        return;
+    }
     const steps = all.map((point) => point.step);
     const values = all.map((point) => point.value).filter(Number.isFinite);
     const stepMin = Math.min(...steps);
@@ -188,6 +192,14 @@ export const LossChart = memo(function LossChart() {
         };
     }, []);
 
+    // Accuracy plots only full evaluations. The live caption below still
+    // uses the latest trend, even between evaluation frames.
+    const plotTrends = tab === 'loss' ? history.trendHistory : NO_TREND;
+    const evaluations = history.evaluationHistory;
+    const bestTest = useMemo(() => evaluations.length === 0
+        ? null
+        : Math.min(...evaluations.map((point) => point.test.values.dataLoss)), [evaluations]);
+
     useEffect(() => {
         void theme;
         const canvas = canvasRef.current;
@@ -195,18 +207,20 @@ export const LossChart = memo(function LossChart() {
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
         const dpr = window.devicePixelRatio || 1;
-        canvas.width = Math.max(1, Math.round(viewport.width * dpr));
-        canvas.height = Math.max(1, Math.round(viewport.height * dpr));
+        const width = Math.max(1, Math.round(viewport.width * dpr));
+        const height = Math.max(1, Math.round(viewport.height * dpr));
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         drawChart(
             ctx,
             viewport.width,
             viewport.height,
             tab,
-            history.trendHistory,
-            history.evaluationHistory,
+            plotTrends,
+            evaluations,
         );
-    }, [viewport, history, tab, theme]);
+    }, [viewport, plotTrends, evaluations, tab, theme]);
 
     if (history.trendHistory.length === 0 && history.evaluationHistory.length === 0) {
         return (
@@ -222,9 +236,6 @@ export const LossChart = memo(function LossChart() {
 
     const latestTrend = history.trendHistory.at(-1) ?? null;
     const latestEvaluation = history.evaluationHistory.at(-1) ?? null;
-    const bestTest = history.evaluationHistory.length === 0
-        ? null
-        : Math.min(...history.evaluationHistory.map((point) => point.test.values.dataLoss));
     const gap = latestEvaluation === null
         ? null
         : latestEvaluation.test.values.dataLoss - latestEvaluation.train.values.dataLoss;

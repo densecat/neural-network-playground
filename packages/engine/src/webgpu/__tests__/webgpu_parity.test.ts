@@ -80,7 +80,18 @@ describe('WebGPUGridPredictor parity', () => {
 
         const gpuOut = new Float32Array(gridLen);
         await gpu.predictGridInto(gpuOut);
+        const cpuNeurons = new Float32Array(cpu.getBiasesFlat().length * gridLen);
+        const gpuNeurons = new Float32Array(cpuNeurons.length);
+        const pairedOut = new Float32Array(gridLen);
+        cpu.predictGridWithNeuronsInto(gridInputs, new Float32Array(gridLen), cpuNeurons);
+        await gpu.predictGridWithNeuronsInto(pairedOut, gpuNeurons);
         gpu.dispose();
+        for (let i = 0; i < gpuNeurons.length; i++) {
+            expect(gpuNeurons[i]).toBeCloseTo(cpuNeurons[i], 4);
+        }
+        for (let i = 0; i < gridLen; i++) {
+            expect(pairedOut[i]).toBeCloseTo(cpuOut[i], 4);
+        }
 
         for (let i = 0; i < gridLen; i++) {
             expect(gpuOut[i]).toBeCloseTo(cpuOut[i], 4);

@@ -173,6 +173,32 @@ describe('LossChart scientific evidence series', () => {
         expect(screen.getByText(/Full evaluation 31 at step 1,230/i)).toBeInTheDocument();
     });
 
+    it('advances live captions without repainting or resizing Accuracy until an evaluation arrives', async () => {
+        const user = userEvent.setup();
+        const { container } = render(<LossChart />);
+        const canvas = container.querySelector('canvas')!;
+        const width = vi.spyOn(canvas, 'width', 'set');
+        const height = vi.spyOn(canvas, 'height', 'set');
+        await user.click(screen.getByRole('button', { name: 'Accuracy' }));
+        const paints = fillRect.mock.calls.length;
+        for (let step = 1241; step <= 1250; step++) {
+            act(() => { useTrainingStore.getState().applyEvidence({
+                type: 'evidence', protocolVersion: 2, liveSignal: atStep(live, step),
+            }); });
+        }
+        expect(screen.getByText(/Batch trend through step 1,250/i)).toBeInTheDocument();
+        expect(fillRect).toHaveBeenCalledTimes(paints);
+        act(() => { useTrainingStore.getState().applyEvidence({
+            type: 'evidence', protocolVersion: 2, latestEvaluation: atStep({ ...pair, evaluationId: 32 }, 1250),
+        }); });
+        expect(screen.getByText(/Full evaluation 32 at step 1,250/i)).toBeInTheDocument();
+        expect(fillRect).toHaveBeenCalledTimes(paints + 1);
+        expect(width).not.toHaveBeenCalled();
+        expect(height).not.toHaveBeenCalled();
+        width.mockRestore();
+        height.mockRestore();
+    });
+
     it('redraws when scientific metric versions advance', () => {
         render(<LossChart />);
         const initialPaints = fillRect.mock.calls.length;

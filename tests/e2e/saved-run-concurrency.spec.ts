@@ -70,8 +70,20 @@ test('a second tab waits while the first writer validates its envelope under the
         };
     }, MEMORY_KEY);
     const firstHistory = await openHistory(page);
+    await firstHistory.getByRole('button', { name: 'Save current run', exact: true }).click();
+    await expect(firstHistory.getByRole('article')).toHaveCount(1);
+    // A new run is validated before taking the lock. Force a real in-lock
+    // revalidation: a same-tab storage edit leaves the first writer's cache stale.
+    const seededRaw = await page.evaluate((key) => {
+        const envelope = JSON.parse(localStorage.getItem(key)!);
+        envelope.records[0].title = 'Externally edited seed';
+        const raw = JSON.stringify(envelope);
+        localStorage.setItem(key, raw);
+        return raw;
+    }, MEMORY_KEY);
     const second = await context.newPage();
     const secondHistory = await openHistory(second);
+    await expect(secondHistory.getByRole('article', { name: 'Externally edited seed' })).toBeVisible();
     await page.evaluate(() => { (window as GatedWindow & { gateOnMemoryRead?: boolean }).gateOnMemoryRead = true; });
     await firstHistory.getByRole('button', { name: 'Save current run', exact: true }).click();
     await expect.poll(() => page.evaluate(() => (window as GatedWindow).digestBlocked)).toBe(true);
@@ -83,10 +95,12 @@ test('a second tab waits while the first writer validates its envelope under the
             pending: locks.pending?.filter((lock) => lock.name === key).length,
         };
     }, MEMORY_KEY)).toEqual({ held: 1, pending: 1 });
-    expect(await second.evaluate((key) => localStorage.getItem(key), MEMORY_KEY)).toBeNull();
+    expect(await second.evaluate((key) => localStorage.getItem(key), MEMORY_KEY)).toBe(seededRaw);
     await page.evaluate(() => (window as GatedWindow).releaseDigest?.());
-    await expect(firstHistory.getByRole('article')).toHaveCount(2);
-    await expect(secondHistory.getByRole('article')).toHaveCount(2);
-    const ids = await second.evaluate((key) => JSON.parse(localStorage.getItem(key)!).records.map((record: { id: string }) => record.id), MEMORY_KEY);
-    expect(new Set(ids).size).toBe(2);
+    await expect(firstHistory.getByRole('article')).toHaveCount(3);
+    await expect(secondHistory.getByRole('article')).toHaveCount(3);
+    const records = await second.evaluate((key) => JSON.parse(localStorage.getItem(key)!).records, MEMORY_KEY);
+    expect(records).toHaveLength(3);
+    expect(new Set(records.map((record: { id: string }) => record.id)).size).toBe(3);
+    expect(records).toContainEqual(JSON.parse(seededRaw).records[0]);
 });

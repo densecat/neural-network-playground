@@ -73,17 +73,17 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier-network>section {min-width:0}
 .atelier-network[data-layout="stacked"] {grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
 .atelier-network[data-layout="stacked"] .atelier-network-model {grid-column:1/-1}
-.atelier-network[data-layout="stacked"] .atelier-network-graph {height:520px}
+.atelier-network[data-layout="stacked"] .atelier-network-graph {--graph-height:520px}
 .atelier-network[data-layout="stacked"] .atelier-data-plot,.atelier-network[data-layout="stacked"] .decision-boundary {max-width:320px;margin:0 auto}
 .atelier-network[data-layout="compact"] {display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
-.atelier-network[data-layout="compact"] .atelier-network-graph {height:540px}
+.atelier-network[data-layout="compact"] .atelier-network-graph {--graph-height:540px}
 .atelier-data-plot {display:block;width:100%;height:auto;aspect-ratio:1;border:1px solid var(--border-color);background:var(--bg-secondary)}
 .atelier-plot-state {display:grid;place-items:center;text-align:center;padding:12px;color:var(--text-secondary)}
 .atelier-plot-caption {font-size:14px;line-height:1.6;color:var(--text-secondary);margin:12px 0}
 .atelier-class-legend {display:flex;flex-wrap:wrap;gap:12px;font-size:14px;color:var(--text-secondary);margin-top:12px}
 .atelier-class-legend span {display:flex;align-items:center;gap:6px}
 .atelier-class-legend i {width:7px;height:7px;border-radius:50%;background:var(--class-color)}
-.atelier-network-graph {height:560px;min-width:0}
+.atelier-network-graph {--graph-height:560px;min-width:0}
 .atelier-network .network-graph-container {height:100%;min-height:0}
 .network-graph-container {display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0}
 .network-graph-layer-labels {position:relative;overflow:clip;height:28px;line-height:28px;color:var(--text-secondary);font-size:12px;font-weight:600}
@@ -146,10 +146,11 @@ button:disabled {cursor:not-allowed;opacity:.48}
 @media (prefers-reduced-motion:reduce) {*,*::before,*::after {scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 @media (forced-colors:active) {button,input,select,.atelier-data-plot {border:1px solid CanvasText!important}.atelier-tabs button[aria-selected=true] {border-bottom:3px solid Highlight!important}.atelier-primary {forced-color-adjust:auto}}
 
-.atelier .network-graph-frame {grid-template-rows:auto auto minmax(220px,1fr) auto;gap:12px;min-height:360px}
+/* Let the toolbar and legend wrap without drawing over neuron details. */
+.atelier .network-graph-frame {grid-template-rows:auto auto minmax(268px,1fr) auto;gap:12px;height:auto;min-height:var(--graph-height,360px)}
 .atelier .network-graph-frame>.network-graph-toolbar,.atelier .network-graph-frame>.network-graph-legend {position:static;inset:auto;width:100%;max-width:100%;height:auto;min-width:0;background:none;box-shadow:none;border:0;padding:0;margin:0;transform:none;overflow:visible}
 .atelier .network-graph-toolbar {display:flex;gap:8px;flex-wrap:wrap}
-.atelier .network-graph-toolbar .network-graph-controls,.atelier .network-graph-toolbar .network-graph-mode-toggle {position:static;display:flex;gap:4px;border:0;padding:0;background:none}
+.atelier .network-graph-toolbar .network-graph-controls,.atelier .network-graph-toolbar .network-graph-mode-toggle {position:static;display:flex;gap:4px;flex-wrap:wrap;min-width:0;max-width:100%;border:0;padding:0;background:none}
 .atelier .network-graph-legend {display:grid;gap:8px}
 .atelier .network-graph-legend__scale {flex-wrap:wrap;gap:8px}
 .atelier .network-graph-legend__filters {gap:4px;flex-wrap:wrap}

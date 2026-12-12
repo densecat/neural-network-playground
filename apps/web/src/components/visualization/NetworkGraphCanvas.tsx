@@ -34,7 +34,7 @@ import { extractNeuronGrid, layerBiasOffset, layerWeightOffset } from '../../wor
 import { getDatasetTopologyHint } from '../../data/datasetInsights.ts';
 import { getLessonDefinition } from '../../lessons/lessonRegistry.ts';
 import {
-    type EdgeRef,
+    type EdgeLocation,
     type EdgeFilter,
     type FlatNetworkView,
     type GraphViewMode,
@@ -51,11 +51,12 @@ import {
     nodeRefKey,
     paintEdges,
     paintNodes,
+    resolveEdge,
     shouldRenderEdge,
 } from './networkGraphPainter.ts';
 
 // ── Layout constants — match the SVG renderer for visual parity ────────────
-const MIN_LAYER_GAP = 120;
+const PREFERRED_LAYER_GAP = 120;
 const MIN_NODE_GAP = 42;
 const PAD_X = 60;
 const PAD_Y = 40;
@@ -76,10 +77,18 @@ const EMPTY_FEATURES: FeatureFlags = {
     cosY: false,
 };
 
-interface TooltipData {
-    x: number;
-    y: number;
-    text: string[];
+type TooltipData = { x: number; y: number } & ({ node: NodeRef } | { edge: EdgeLocation; concise?: boolean });
+
+interface ParameterFrame extends FlatNetworkView {
+    scope: string;
+    revision: number;
+}
+
+interface EdgeDeltaFrame {
+    scope: string;
+    revision: number;
+    weights: Float32Array;
+    keys: ReadonlySet<string>;
 }
 
 interface ChangedEdgeDelta {
@@ -109,9 +118,10 @@ interface HeatmapTileProps {
     grid: ArrayLike<number>;
     gridSize: number;
     displaySize: number;
+    bounds?: Pick<GridSummary, 'min' | 'max'>;
 }
 
-export const HeatmapTile = memo(function HeatmapTile({ grid, gridSize, displaySize }: HeatmapTileProps) {
+export const HeatmapTile = memo(function HeatmapTile({ grid, gridSize, displaySize, bounds }: HeatmapTileProps) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
     useEffect(() => {
@@ -128,14 +138,14 @@ export const HeatmapTile = memo(function HeatmapTile({ grid, gridSize, displaySi
             canvas.height = backingSize;
         }
         const src = getSourceCanvas(gridSize);
-        writeNormalizedHeatmap(grid, src.imageData, 220);
+        writeNormalizedHeatmap(grid, src.imageData, 220, bounds);
         src.ctx.putImageData(src.imageData, 0, 0);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, displaySize, displaySize);
         ctx.drawImage(src.canvas, 0, 0, displaySize, displaySize);
-    }, [grid, gridSize, displaySize]);
+    }, [grid, gridSize, displaySize, bounds]);
 
     return (
         <canvas
@@ -154,6 +164,7 @@ export const HeatmapTile = memo(function HeatmapTile({ grid, gridSize, displaySi
 });
 
 interface NeuronGridEntry {
+    summary: GridSummary;
     grid: ArrayLike<number>;
     gridSize: number;
 }
@@ -162,6 +173,19 @@ interface Viewport {
     zoom: number;
     panX: number;
     panY: number;
+}
+
+// Browser events use viewport pixels. The painter, SVG viewBox and overlaid
+// buttons all use the unscaled ResizeObserver content box, not device pixels.
+function plotPoint(
+    element: HTMLCanvasElement | SVGSVGElement,
+    size: { width: number; height: number },
+    event: { clientX: number; clientY: number },
+) {
+    const rect = element.getBoundingClientRect();
+    const sx = rect.width > 0 && size.width > 0 ? size.width / rect.width : 1;
+    const sy = rect.height > 0 && size.height > 0 ? size.height / rect.height : 1;
+    return { x: (event.clientX - rect.left) * sx, y: (event.clientY - rect.top) * sy, sx, sy };
 }
 
 function clampZoom(zoom: number): number {
@@ -210,42 +234,47 @@ function formatHiddenLayerSummary(hiddenLayers: readonly number[]): string {
     return `${layerLabel} of ${neuronLabel}`;
 }
 
-export function classifyNeuronActivity(
-    grid: ArrayLike<number>,
-    activation: ActivationType,
-): NodeHealth | null {
-    const len = grid.length;
-    if (len === 0) return null;
+interface GridSummary {
+    readonly finite: boolean;
+    readonly min: number;
+    readonly max: number;
+    readonly intensity: number;
+    readonly health: NodeHealth | null;
+}
+
+/** One pass per tile for validation, activity, and the heatmap's exact color range. */
+export function summarizeNeuronGrid(grid: ArrayLike<number>, activation: ActivationType): GridSummary {
     let valid = 0;
     let nearZero = 0;
     let nearSaturated = 0;
-    for (let i = 0; i < len; i++) {
-        const value = grid[i];
-        if (!Number.isFinite(value)) continue;
-        valid++;
-        if (Math.abs(value) <= 0.04) nearZero++;
-        const saturationThreshold = activation === 'tanh' ? 0.92 : 0.96;
-        if (Math.abs(value) >= saturationThreshold || value >= 0.98) nearSaturated++;
-    }
-    if (valid === 0) return null;
-    if (nearZero / valid > 0.75) return 'low';
-    if (['sigmoid', 'tanh', 'relu', 'leakyRelu'].includes(activation) && nearSaturated / valid > 0.75) {
-        return 'saturated';
-    }
-    return null;
-}
-
-function getNeuronActivationIntensity(grid: ArrayLike<number>): number {
-    if (grid.length === 0) return 0;
-    let valid = 0;
     let sum = 0;
+    let min = Infinity;
+    let max = -Infinity;
+    const saturationThreshold = activation === 'tanh' ? 0.92 : 0.96;
     for (let i = 0; i < grid.length; i++) {
         const value = grid[i];
         if (!Number.isFinite(value)) continue;
         valid++;
-        sum += Math.min(1, Math.abs(value));
+        const magnitude = Math.abs(value);
+        if (magnitude <= 0.04) nearZero++;
+        if (magnitude >= saturationThreshold) nearSaturated++;
+        sum += Math.min(1, magnitude);
+        if (value < min) min = value;
+        if (value > max) max = value;
     }
-    return valid > 0 ? sum / valid : 0;
+    let health: NodeHealth | null = null;
+    if (nearZero > 0.75 * valid) health = 'low';
+    else if (nearSaturated > 0.75 * valid && ['sigmoid', 'tanh', 'relu', 'leakyRelu'].includes(activation)) {
+        health = 'saturated';
+    }
+    return { finite: valid > 0 && valid === grid.length, min, max, intensity: valid ? sum / valid : 0, health };
+}
+
+export function classifyNeuronActivity(
+    grid: ArrayLike<number>,
+    activation: ActivationType,
+): NodeHealth | null {
+    return summarizeNeuronGrid(grid, activation).health;
 }
 
 export function computeChangedEdgeKeys(
@@ -302,9 +331,9 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         if (controller.selectedNode) {
             const key = nodeRefKey(controller.selectedNode.layerIdx, controller.selectedNode.nodeIdx);
             selectionOrigin.current = containerRef.current?.querySelector<HTMLButtonElement>(`[data-neuron-key="${key}"]`) ?? null;
-        } else if (previousSelection.current) selectionOrigin.current?.focus();
+        } else if (controller.clearedByUser && previousSelection.current) selectionOrigin.current?.focus();
         previousSelection.current = controller.selectedNode;
-    }, [controller.selectedNode]);
+    }, [controller.clearedByUser, controller.selectedNode]);
     const compiled = usePlaygroundStore((s) => (
         s.access.status === 'ready' ? s.access.prepared.compiled : null
     ));
@@ -322,13 +351,13 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
     const activeLessonStepIndex = useLayoutStore((s) => s.activeLessonStepIndex);
 
     const [tooltip, setTooltip] = useState<TooltipData | null>(null);
-    const [hoveredEdge, setHoveredEdge] = useState<EdgeRef | null>(null);
-    const [hoveredNode, setHoveredNode] = useState<NodeRef | null>(null);
+    const hoveredEdge = tooltip && 'edge' in tooltip ? tooltip.edge : null;
+    const hoveredNode = tooltip && 'node' in tooltip ? tooltip.node : null;
     const [edgeFilter, setEdgeFilter] = useState<EdgeFilter>('all');
     const [viewMode, setViewMode] = useState<GraphViewMode>('weights');
     const [viewport, setViewport] = useState<Viewport>({ zoom: 1, panX: 0, panY: 0 });
     const dragRef = useRef<{ pointerId: number; x: number; y: number; startX: number; startY: number; moved: boolean } | null>(null);
-    const previousWeightsRef = useRef<Float32Array | null>(null);
+    const deltas = useRef<EdgeDeltaFrame | null>(null);
 
     const activeFeatures = useMemo(() => getActiveFeatures(features), [features]);
     const activeFeatureLabels = useMemo(
@@ -361,10 +390,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const svgRef = useRef<SVGSVGElement>(null);
     const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
-    // Latest observed size without participating in render identity, so the
-    // auto-fit effect does not re-run (and reset user pan/zoom) on resizes.
-    const containerSizeRef = useRef(containerSize);
-    containerSizeRef.current = containerSize;
+    const autoFit = useRef(true);
     const [isDragging, setIsDragging] = useState(false);
 
     useEffect(() => {
@@ -383,7 +409,6 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
                 if (!next) return;
                 setContainerSize((previous) => {
                     if (Math.abs(previous.width - next.width) < 1 && Math.abs(previous.height - next.height) < 1) return previous;
-                    containerSizeRef.current = next;
                     return next;
                 });
             });
@@ -398,9 +423,11 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         const h = Math.max(200, containerSize.height);
         const usableW = Math.max(0, w - PAD_X * 2);
         const usableH = Math.max(0, h - PAD_Y * 2);
-        const layerGap = layers.length > 1
-            ? Math.max(MIN_LAYER_GAP, usableW / (layers.length - 1))
-            : MIN_LAYER_GAP;
+        // Spend horizontal whitespace before clipping the input/output
+        // columns. Oversized networks still pan, never shrink tap targets.
+        const spans = Math.max(1, layers.length - 1);
+        const compactGap = (containerSize.width / MIN_ZOOM - PAD_X * 2) / spans;
+        const layerGap = Math.max(geometry.width + 16, usableW / spans, Math.min(PREFERRED_LAYER_GAP, compactGap));
         const nodeGap = maxNodes > 1
             ? Math.max(geometry.height + 16, usableH / (maxNodes - 1))
             : MIN_NODE_GAP;
@@ -409,9 +436,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         const startX = (canvasWidth - (layers.length - 1) * layerGap) / 2;
         const layerPositions = layers.map((_, layerIdx) => startX + layerIdx * layerGap);
         return { canvasWidth, canvasHeight, layerPositions, nodeGap };
-    }, [containerSize, layers, maxNodes, geometry.height]);
-    const canvasSizeRef = useRef({ width: canvasWidth, height: canvasHeight });
-    canvasSizeRef.current = { width: canvasWidth, height: canvasHeight };
+    }, [containerSize, layers, maxNodes, geometry.height, geometry.width]);
 
     const nodePositions: NodePos[][] = useMemo(() => {
         return layers.map((count, layerIdx) => {
@@ -433,35 +458,42 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
     }, [layers]);
 
     // Flat-buffer view, identical contract to the SVG renderer's `flat`.
-    const flat = useMemo<FlatNetworkView | null>(() => {
-        void paramsVersion;
+    const flat = useMemo<ParameterFrame | null>(() => {
         const fb = getFrameBuffer();
         if (fb.weights && fb.biases && fb.weightLayout && fb.weightLayout.layerSizes.join(',') === layersKey && (!generation || fb.parameterProvenance?.model.generationId === generation)) {
             return {
                 weights: fb.weights,
                 biases: fb.biases,
                 layerSizes: fb.weightLayout.layerSizes,
+                scope: `${fb.parameterProvenance?.model.generationId ?? generation}|${layersKey}`,
+                revision: fb.parameterProvenance?.model.revision ?? paramsVersion,
             };
         }
         return null;
     }, [paramsVersion, layersKey, generation]);
 
-    // Per-neuron heatmap source data — same derivation as the SVG renderer.
-    // Output: array indexed [hidden1, hidden2, ..., output], one entry per
-    // non-input neuron in render order.
+    // Grid order is hidden layers, then output. Reject the entire artifact
+    // if even one tile fails the existing shape, generation or finite checks.
     const neuronGrids = useMemo<NeuronGridEntry[] | null>(() => {
         void neuronGridsVersion;
-        const fb = getFrameBuffer();
-        if (fb.neuronGrids && fb.neuronGridLayout && fb.neuronGrids.length === fb.neuronGridLayout.count * fb.neuronGridLayout.gridSize ** 2 && fb.neuronGrids.every(Number.isFinite) && fb.neuronGridLayout.count === layers.slice(1).reduce((sum, count) => sum + count, 0) && (!generation || fb.neuronGridsProvenance?.model.generationId === generation)) {
-            const { count, gridSize } = fb.neuronGridLayout;
-            const cells = gridSize * gridSize;
-            return Array.from({ length: count }, (_, idx) => ({
-                grid: extractNeuronGrid(fb.neuronGrids!, idx, cells),
-                gridSize,
-            }));
+        const { neuronGrids: data, neuronGridLayout: layout, neuronGridsProvenance } = getFrameBuffer();
+        if (!data || !layout || (generation && neuronGridsProvenance?.model.generationId !== generation)) {
+            return null;
         }
-        return null;
-    }, [neuronGridsVersion, generation, layers]);
+        const { count, gridSize } = layout;
+        const cells = gridSize * gridSize;
+        if (!Number.isSafeInteger(gridSize) || gridSize < 1 || data.length !== count * cells
+            || count !== layers.slice(1).reduce((sum, width) => sum + width, 0)) return null;
+
+        const entries: NeuronGridEntry[] = [];
+        for (let idx = 0; idx < count; idx++) {
+            const grid = extractNeuronGrid(data, idx, cells);
+            const summary = summarizeNeuronGrid(grid, activation);
+            if (!summary.finite) return null;
+            entries.push({ grid, gridSize, summary });
+        }
+        return entries;
+    }, [neuronGridsVersion, generation, layers, activation]);
 
     /** Map (layerIdx, nodeIdx) → index into neuronGrids, or null for input. */
     const getNeuronGridIndex = useCallback(
@@ -479,36 +511,22 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         [neuronGrids, layers],
     );
 
-    const nodeHealthByKey = useMemo(() => {
-        void neuronGridsVersion;
-        const health = new Map<string, NodeHealth>();
-        if (!neuronGrids) return health;
-        for (let layerIdx = 1; layerIdx < layers.length; layerIdx++) {
-            for (let nodeIdx = 0; nodeIdx < layers[layerIdx]; nodeIdx++) {
-                const gridIndex = getNeuronGridIndex(layerIdx, nodeIdx);
-                const entry = gridIndex == null ? null : neuronGrids[gridIndex];
-                if (!entry) continue;
-                const classification = classifyNeuronActivity(entry.grid, activation);
-                if (classification) health.set(nodeRefKey(layerIdx, nodeIdx), classification);
+    const { nodeHealthByKey, nodeActivationByKey } = useMemo(() => {
+        const nodeHealthByKey = new Map<string, NodeHealth>();
+        const nodeActivationByKey = new Map<string, number>();
+        if (neuronGrids) {
+            let index = 0;
+            for (let layerIdx = 1; layerIdx < layers.length; layerIdx++) {
+                for (let nodeIdx = 0; nodeIdx < layers[layerIdx]; nodeIdx++) {
+                    const { summary } = neuronGrids[index++];
+                    const key = nodeRefKey(layerIdx, nodeIdx);
+                    if (summary.health) nodeHealthByKey.set(key, summary.health);
+                    nodeActivationByKey.set(key, summary.intensity);
+                }
             }
         }
-        return health;
-    }, [activation, neuronGridsVersion, getNeuronGridIndex, layers, neuronGrids]);
-
-    const nodeActivationByKey = useMemo(() => {
-        void neuronGridsVersion;
-        const activations = new Map<string, number>();
-        if (!neuronGrids) return activations;
-        for (let layerIdx = 1; layerIdx < layers.length; layerIdx++) {
-            for (let nodeIdx = 0; nodeIdx < layers[layerIdx]; nodeIdx++) {
-                const gridIndex = getNeuronGridIndex(layerIdx, nodeIdx);
-                const entry = gridIndex == null ? null : neuronGrids[gridIndex];
-                if (!entry) continue;
-                activations.set(nodeRefKey(layerIdx, nodeIdx), getNeuronActivationIntensity(entry.grid));
-            }
-        }
-        return activations;
-    }, [neuronGridsVersion, getNeuronGridIndex, layers, neuronGrids]);
+        return { nodeHealthByKey, nodeActivationByKey };
+    }, [layers, neuronGrids]);
 
     const layerStats = useMemo<readonly LayerStats[] | null>(() => {
         void layerStatsVersion;
@@ -517,40 +535,22 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
     const layerStatsHint = useMemo(() => getLayerStatsHint(layerStats), [layerStats]);
 
     const fitGraphToView = useCallback(() => {
-        const { width, height } = containerSizeRef.current;
-        const { width: contentWidth, height: contentHeight } = canvasSizeRef.current;
-        if (width <= 0 || height <= 0 || contentWidth <= 0 || contentHeight <= 0) return;
-        const fitZoom = clampZoom(Math.min(
-            width / contentWidth,
-            height / contentHeight,
-            1,
-        ));
-        setViewport({
-            zoom: fitZoom,
-            panX: (width - contentWidth * fitZoom) / 2,
-            panY: (height - contentHeight * fitZoom) / 2,
-        });
-    }, []);
+        autoFit.current = true;
+        const { width, height } = containerSize;
+        if (width <= 0 || height <= 0) return;
+        const zoom = clampZoom(Math.min(width / canvasWidth, height / canvasHeight, 1));
+        setViewport({ zoom, panX: (width - canvasWidth * zoom) / 2, panY: (height - canvasHeight * zoom) / 2 });
+    }, [containerSize, canvasWidth, canvasHeight]);
 
-    // Re-fit only when the topology or feature set changes; plain container
-    // resizes preserve the user's pan/zoom.
+    // Follow responsive reflow until the user takes control. A fresh
+    // topology or an explicit Fit returns to automatic framing.
+    useEffect(() => { autoFit.current = true; }, [layersKey]);
     useEffect(() => {
-        fitGraphToView();
-    }, [fitGraphToView, layersKey, activeFeatures.length]);
-
-    // The very first real container measurement defines the initial view.
-    // Fitting here (post-render) guarantees canvasSizeRef already reflects
-    // the measured size; later resizes must not discard the user's pan/zoom,
-    // so the fit is latched after it runs once.
-    const didInitialFitRef = useRef(false);
-    useEffect(() => {
-        if (didInitialFitRef.current) return;
-        if (containerSize.width <= 0 || containerSize.height <= 0) return;
-        didInitialFitRef.current = true;
-        fitGraphToView();
-    }, [containerSize, fitGraphToView]);
+        if (autoFit.current) fitGraphToView();
+    }, [layersKey, fitGraphToView]);
 
     const zoomGraph = useCallback((direction: 1 | -1) => {
+        autoFit.current = false;
         setViewport((current) => {
             const nextZoom = clampZoom(direction > 0 ? current.zoom * ZOOM_STEP : current.zoom / ZOOM_STEP);
             const centerX = containerSize.width / 2;
@@ -603,6 +603,19 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         [layers, activeFeatures, activation, flat, nodeHealthByKey],
     );
 
+    const currentEdge = resolveEdge(flat, hoveredEdge, edgeFilter);
+    const tooltipLines = tooltip && 'node' in tooltip
+        ? buildNodeTooltipLines(tooltip.node.layerIdx, tooltip.node.nodeIdx)
+        : currentEdge && tooltip && 'edge' in tooltip
+            ? [
+                ...(tooltip.concise ? [`Weight: ${toFixedLabel(currentEdge.weight)}`] : [
+                    `${currentEdge.weight >= 0 ? 'Positive' : 'Negative'} weight: ${toFixedLabel(currentEdge.weight)}`,
+                    `Magnitude: ${toFixedLabel(Math.abs(currentEdge.weight))}`,
+                ]),
+                `Layer ${currentEdge.layerIdx}, [${currentEdge.prevIdx}→${currentEdge.nodeIdx}]`,
+            ] : null;
+    useEffect(() => { setTooltip(null); }, [layersKey, generation]);
+
     // ── Paint pass ───────────────────────────────────────────────────────────
     // Triggers on parameter/grid versions (accepted artifacts), layout changes, or hover state.
     useEffect(() => {
@@ -623,10 +636,19 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, logicalW, logicalH);
 
-        const changedEdgeKeys = flat
-            ? computeChangedEdgeKeys(previousWeightsRef.current, flat.weights, flat.layerSizes)
-            : new Set<string>();
-        previousWeightsRef.current = flat ? new Float32Array(flat.weights) : null;
+        // Compare consecutive parameter revisions, not consecutive paints.
+        // Frame buffers may be reused in place, so keep one owned copy.
+        const previous = deltas.current;
+        if (!flat) {
+            deltas.current = null;
+        } else if (!previous || previous.scope !== flat.scope || previous.weights.length !== flat.weights.length) {
+            deltas.current = { scope: flat.scope, revision: flat.revision, weights: flat.weights.slice(), keys: new Set() };
+        } else if (previous.revision !== flat.revision) {
+            previous.keys = computeChangedEdgeKeys(previous.weights, flat.weights, flat.layerSizes);
+            previous.weights.set(flat.weights);
+            previous.revision = flat.revision;
+        }
+        const changedEdgeKeys = deltas.current?.keys;
 
         ctx.save();
         ctx.translate(viewport.panX, viewport.panY);
@@ -665,15 +687,13 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
     // ── Pointer wiring ──────────────────────────────────────────────────────
     const handlePointerMove = useCallback(
         (event: React.PointerEvent<HTMLCanvasElement | SVGSVGElement>) => {
-            const canvas = canvasRef.current ?? svgRef.current;
-            if (!canvas) return;
-            const rect = canvas.getBoundingClientRect();
-            const screenX = event.clientX - rect.left;
-            const screenY = event.clientY - rect.top;
+            const { x: screenX, y: screenY, sx, sy } = plotPoint(event.currentTarget, containerSize, event);
 
             if (dragRef.current) {
-                const dx = event.clientX - dragRef.current.x;
-                const dy = event.clientY - dragRef.current.y;
+                if (event.pointerId !== dragRef.current.pointerId) return;
+                autoFit.current = false;
+                const dx = (event.clientX - dragRef.current.x) * sx;
+                const dy = (event.clientY - dragRef.current.y) * sy;
                 dragRef.current = { ...dragRef.current, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
                     moved: dragRef.current.moved || Math.hypot(event.clientX - dragRef.current.startX, event.clientY - dragRef.current.startY) > 4 };
                 setViewport((current) => ({
@@ -688,58 +708,21 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
 
             const node = hitTestNode(x, y, nodePositions, geometry);
             if (node) {
-                if (
-                    !hoveredNode ||
-                    hoveredNode.layerIdx !== node.layerIdx ||
-                    hoveredNode.nodeIdx !== node.nodeIdx
-                ) {
-                    setHoveredNode(node);
-                }
-                if (hoveredEdge) setHoveredEdge(null);
-                setTooltip({
-                    x: screenX + 12,
-                    y: screenY - 8,
-                    text: buildNodeTooltipLines(node.layerIdx, node.nodeIdx),
-                });
+                setTooltip({ x: screenX + 12, y: screenY - 8, node });
                 return;
             }
-            if (hoveredNode) setHoveredNode(null);
-
             const edge = hitTestEdge(x, y, nodePositions, flat);
             if (edge && shouldRenderEdge(edge.weight, edgeFilter)) {
-                if (
-                    !hoveredEdge ||
-                    hoveredEdge.layerIdx !== edge.layerIdx ||
-                    hoveredEdge.nodeIdx !== edge.nodeIdx ||
-                    hoveredEdge.prevIdx !== edge.prevIdx
-                ) {
-                    setHoveredEdge(edge);
-                }
-                setTooltip({
-                    x: screenX + 12,
-                    y: screenY - 8,
-                    text: [
-                        `${edge.weight >= 0 ? 'Positive' : 'Negative'} weight: ${toFixedLabel(edge.weight)}`,
-                        `Magnitude: ${toFixedLabel(Math.abs(edge.weight))}`,
-                        `Layer ${edge.layerIdx}, [${edge.prevIdx}→${edge.nodeIdx}]`,
-                    ],
-                });
+                const { layerIdx, nodeIdx, prevIdx } = edge;
+                // A pointer moving along the same edge needn't repaint the plot.
+                const location = hoveredEdge?.layerIdx === layerIdx && hoveredEdge.nodeIdx === nodeIdx && hoveredEdge.prevIdx === prevIdx
+                    ? hoveredEdge : { layerIdx, nodeIdx, prevIdx };
+                setTooltip({ x: screenX + 12, y: screenY - 8, edge: location });
                 return;
             }
-            if (hoveredEdge) setHoveredEdge(null);
-            if (tooltip) setTooltip(null);
+            setTooltip(null);
         },
-        [
-            nodePositions,
-            geometry,
-            flat,
-            edgeFilter,
-            hoveredEdge,
-            hoveredNode,
-            tooltip,
-            buildNodeTooltipLines,
-            screenToWorld,
-        ],
+        [nodePositions, geometry, flat, edgeFilter, hoveredEdge, containerSize, screenToWorld],
     );
 
     const handlePointerDown = useCallback((event: React.PointerEvent<HTMLCanvasElement | SVGSVGElement>) => {
@@ -755,8 +738,8 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
     const finishPointerDrag = useCallback((event: React.PointerEvent<HTMLCanvasElement | SVGSVGElement>) => {
         if (dragRef.current?.pointerId === event.pointerId) {
             if (event.type !== 'pointercancel' && !dragRef.current.moved) {
-                const rect = event.currentTarget.getBoundingClientRect();
-                const { x, y } = screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
+                const point = plotPoint(event.currentTarget, containerSize, event);
+                const { x, y } = screenToWorld(point.x, point.y);
                 const node = hitTestNode(x, y, nodePositions, geometry);
                 if (node) controller.commands.selectNode(node);
             }
@@ -766,7 +749,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
                 event.currentTarget.releasePointerCapture(event.pointerId);
             }
         }
-    }, [controller.commands, geometry, nodePositions, screenToWorld]);
+    }, [containerSize, controller.commands, geometry, nodePositions, screenToWorld]);
 
     // React attaches delegated wheel listeners as passive, so preventDefault()
     // there is a no-op and zooming would also scroll the workspace. A native
@@ -775,10 +758,10 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         const canvas = canvasRef.current ?? svgRef.current;
         if (!canvas) return undefined;
         const handleWheel = (event: WheelEvent) => {
+            if (event.deltaY === 0) return;
             event.preventDefault();
-            const rect = canvas.getBoundingClientRect();
-            const screenX = event.clientX - rect.left;
-            const screenY = event.clientY - rect.top;
+            autoFit.current = false;
+            const { x: screenX, y: screenY } = plotPoint(canvas, containerSize, event);
             setViewport((current) => {
                 const nextZoom = clampZoom(event.deltaY < 0 ? current.zoom * ZOOM_STEP : current.zoom / ZOOM_STEP);
                 const worldX = (screenX - current.panX) / current.zoom;
@@ -792,13 +775,11 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         };
         canvas.addEventListener('wheel', handleWheel as EventListener, { passive: false });
         return () => canvas.removeEventListener('wheel', handleWheel as EventListener);
-    }, [setViewport]);
+    }, [containerSize, renderer]);
 
     const handlePointerLeave = useCallback(() => {
         dragRef.current = null;
         setIsDragging(false);
-        setHoveredEdge(null);
-        setHoveredNode(null);
         setTooltip(null);
     }, []);
 
@@ -862,7 +843,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
                     width: '100%',
                     height: '100%',
                     display: 'block',
-                    cursor: isDragging ? 'grabbing' : hoveredNode || hoveredEdge ? 'pointer' : 'grab',
+                    cursor: isDragging ? 'grabbing' : hoveredNode || currentEdge ? 'pointer' : 'grab',
                 }}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
@@ -884,7 +865,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
                         const cp = (node.x - prev.x) * .45;
                         return <path key={key} role="button" tabIndex={0}
                             aria-label={`Weight: ${toFixedLabel(weight)}. Connection: ${describeGraphNode(l - 1, j, layers.length)} to ${describeGraphNode(l, i, layers.length)}`}
-                            onFocus={() => setTooltip({ x: (prev.x + node.x) / 2 * viewport.zoom + viewport.panX, y: (prev.y + node.y) / 2 * viewport.zoom + viewport.panY, text: [`Weight: ${toFixedLabel(weight)}`, `Layer ${l}, [${j}→${i}]`] })}
+                            onFocus={() => setTooltip({ x: (prev.x + node.x) / 2 * viewport.zoom + viewport.panX, y: (prev.y + node.y) / 2 * viewport.zoom + viewport.panY, edge: { layerIdx: l, nodeIdx: i, prevIdx: j }, concise: true })}
                             onBlur={() => setTooltip(null)} data-edge-key={key} data-edge-selected={selected}
                             d={`M ${prev.x},${prev.y} C ${prev.x + cp},${prev.y} ${node.x - cp},${node.y} ${node.x},${node.y}`}
                             fill="none" stroke={viewMode === 'activations' && !selected ? `rgba(${weight >= 0 ? '244, 99, 48' : '59, 130, 246'},${.12 + intensity * .72})` : edgeColor(weight, selected)}
@@ -938,7 +919,12 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
                             pointerEvents: 'none',
                         }}
                     >
-                        <HeatmapTile grid={tile.entry.grid} gridSize={tile.entry.gridSize} displaySize={2 * scaledR} />
+                        <HeatmapTile
+                            grid={tile.entry.grid}
+                            gridSize={tile.entry.gridSize}
+                            displaySize={2 * scaledR}
+                            bounds={tile.entry.summary}
+                        />
                     </div>
                 );
             })}
@@ -958,34 +944,42 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
                         style={{ position: 'absolute', left: node.x * viewport.zoom + viewport.panX - size / 2,
                             top: node.y * viewport.zoom + viewport.panY - size / 2, width: size, height: size,
                             background: 'transparent', border: 'none', color: palette.muted, borderRadius: geometry.cornerRadius * viewport.zoom, padding: 0 }}
-                        onClick={(event) => { selectionOrigin.current = event.currentTarget; controller.commands.selectNode({ layerIdx, nodeIdx }); }}
+                        // Native focus can re-center a partially visible neuron
+                        // between press and release. Wait for the click, while
+                        // still revealing keyboard-focused targets immediately.
+                        onMouseDown={(event) => { if (event.button === 0) event.preventDefault(); }}
+                        onClick={(event) => {
+                            event.currentTarget.focus({ preventScroll: true });
+                            controller.commands.selectNode({ layerIdx, nodeIdx });
+                        }}
                         onKeyDown={(event) => {
                             if (event.key === 'Enter' || event.key === ' ') {
-                                event.preventDefault(); event.stopPropagation(); selectionOrigin.current = event.currentTarget; controller.commands.selectNode({ layerIdx, nodeIdx });
+                                event.preventDefault(); event.stopPropagation(); controller.commands.selectNode({ layerIdx, nodeIdx });
                             }
                         }}
                         onFocus={() => {
                             let x = node.x * viewport.zoom + viewport.panX, y = node.y * viewport.zoom + viewport.panY;
                             if (x < size / 2 || x > containerSize.width - size / 2 || y < size / 2 || y > containerSize.height - size / 2) {
+                                autoFit.current = false;
                                 setViewport((v) => ({ ...v, panX: containerSize.width / 2 - node.x * v.zoom, panY: containerSize.height / 2 - node.y * v.zoom }));
                                 x = containerSize.width / 2; y = containerSize.height / 2;
                             }
-                            setTooltip({ x, y, text: buildNodeTooltipLines(layerIdx, nodeIdx) });
+                            setTooltip({ x, y, node: { layerIdx, nodeIdx } });
                         }}
                         onBlur={() => setTooltip(null)}
-                        onPointerEnter={() => setTooltip({ x: node.x * viewport.zoom + viewport.panX, y: node.y * viewport.zoom + viewport.panY, text: buildNodeTooltipLines(layerIdx, nodeIdx) })}
+                        onPointerEnter={() => setTooltip({ x: node.x * viewport.zoom + viewport.panX, y: node.y * viewport.zoom + viewport.panY, node: { layerIdx, nodeIdx } })}
                         onPointerLeave={() => setTooltip(null)}
                     >{layerIdx === 0 ? <span aria-hidden="true">{activeFeatureLabels[nodeIdx]}</span> : unavailable && <span aria-hidden="true">—</span>}</button>;
                 }))}
             </div>
 
             {/* Tooltip — same DOM-overlay style as the SVG renderer */}
-            {tooltip && (
+            {tooltip && tooltipLines && (
                 <div
                     className="network-tooltip"
                     style={{ left: tooltip.x, top: tooltip.y }}
                 >
-                    {tooltip.text.map((line, i) => (
+                    {tooltipLines.map((line, i) => (
                         <div
                             key={i}
                             className={i === 0 ? 'network-tooltip__title' : 'network-tooltip__detail'}

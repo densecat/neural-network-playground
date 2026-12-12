@@ -18,15 +18,18 @@ function logFor({
     saveCapture = 10,
 } = {}) {
     return [
+        '[invariants] grid: PASS',
         `predictGrid: ${predictGrid.toFixed(4)}ms median per iteration; 200.0000ms median round (7 rounds x 20 iterations)`,
         `predictGridInto: ${predictGridInto.toFixed(4)}ms median per iteration; 200.0000ms median round (7 rounds x 20 iterations)`,
         `predictGridWithNeurons: ${predictGridWithNeurons.toFixed(4)}ms median per iteration; 120.0000ms median round (7 rounds x 10 iterations)`,
         `predictGridWithNeuronsInto: ${predictGridWithNeuronsInto.toFixed(4)}ms median per iteration; 110.0000ms median round (7 rounds x 10 iterations)`,
+        '[invariants] adam: PASS',
         `Average applyGradients time (Adam, L2, Clip): ${adam.toFixed(4)}ms`,
+        '[invariants] sgd: PASS',
         `Average applyGradients time (SGD zero-gradient adapter): ${sgd.toFixed(4)}ms`,
         `Scientific trust forced pair median: ${forcedPair.toFixed(4)}ms`,
         `Scientific trust save capture median: ${saveCapture.toFixed(4)}ms`,
-        '[perf] engine: FAIL (exit 1)',
+        '[perf] engine: PASS',
         '[perf] web: PASS',
     ].join('\n');
 }
@@ -71,9 +74,10 @@ test('parses the historical total-for-iterations grid format without changing un
         'Average applyGradients time (SGD): 1.5000ms',
         'Scientific trust forced pair median: 9.0000ms',
         'Scientific trust save capture median: 12.0000ms',
+        '[perf] engine: PASS',
         '[perf] web: PASS',
     ].join('\n');
-    assert.deepEqual(parsePerformanceLog(legacy), {
+    assert.deepEqual(parsePerformanceLog(legacy, { revision: 'baseline' }), {
         predictGrid: 10,
         predictGridInto: 11,
         predictGridWithNeurons: 12,
@@ -176,8 +180,8 @@ test('loads exact SHAs, all ten logs, and the recorded exits from an evidence di
     await writeFile(join(root, 'exits.csv'), [
         'pass,revision,exit_code',
         ...Array.from({ length: 5 }, (_, index) => [
-            `${index + 1},baseline,1`,
-            `${index + 1},candidate,1`,
+            `${index + 1},${index % 2 ? 'candidate' : 'baseline'},0`,
+            `${index + 1},${index % 2 ? 'baseline' : 'candidate'},0`,
         ]).flat(),
     ].join('\n'));
     for (let pass = 1; pass <= 5; pass++) {
@@ -192,6 +196,13 @@ test('loads exact SHAs, all ten logs, and the recorded exits from an evidence di
     assert.equal(loaded.candidateRuns.length, 5);
     assert.equal(loaded.exits.length, 10);
     assert.equal(loaded.assessment.passed, true);
+    await writeFile(join(root, '4-candidate.log'), timingFailure());
+    await assert.rejects(loadPerformanceReference(root), /exit code/i);
+    await writeFile(join(root, 'exits.csv'), [
+        'pass,revision,exit_code',
+        ...Array.from({ length: 5 }, (_, i) => [`${i + 1},baseline,0`, `${i + 1},candidate,0`]).flat(),
+    ].join('\n'));
+    await assert.rejects(loadPerformanceReference(root), /alternating/i);
 });
 
 test('rejects wrong SHAs, missing pass/revision pairs, and unsupported exit codes', async () => {
@@ -214,4 +225,55 @@ test('rejects wrong SHAs, missing pass/revision pairs, and unsupported exit code
         }),
         /(unsupported exit code|missing.*pass)/i,
     );
+});
+
+function timingFailure() {
+    return logFor({ predictGrid: 16.5663, adam: 5.2121 }).replace('[perf] engine: PASS', [
+        ' FAIL  src/__benchmarks__/grid_performance.bench.ts > Grid Prediction Performance Benchmark > measures and checks all grid prediction paths',
+        'Error: Performance budgets exceeded:',
+        '- predictGrid: 16.5663 ms/iteration (limit 11.2504 ms/iteration)',
+        ' FAIL  src/__benchmarks__/performance.bench.ts > Network performance benchmark > measures applyGradients execution time',
+        'AssertionError: expected 5.212067500000001 to be less than or equal to 4.76844',
+        '      Tests  2 failed | 1 passed (3)',
+        '[perf] engine: FAIL (exit 1)',
+    ].join('\n'));
+}
+
+test('preserves only documented local timing overruns, including unmodified historical engine output', async () => {
+    const { parsePerformanceLog } = await importSubject();
+    const log = timingFailure();
+    const legacy = log.replace(/^\[invariants\].*\n/gm, '');
+    const result = parsePerformanceLog(log, { exitCode: 1 });
+    assert.equal(result.predictGrid, 16.5663);
+    assert.deepEqual(result, parsePerformanceLog(legacy, { revision: 'baseline', exitCode: 1 }));
+    assert.throws(() => parsePerformanceLog(legacy), /invariant/i);
+    for (const invalid of [
+        log.replace('Error: Performance budgets exceeded:', 'AssertionError: expected false to be true'),
+        log.replace('less than or equal to 4.76844', 'close to 0.1234'),
+        log.replace('Tests  2 failed | 1 passed', 'Tests  3 failed'),
+        log.replace('limit 11.2504', 'limit 1.7500'),
+        log.replace('16.5663 ms/iteration', '19.0012 ms/iteration'),
+        log + '\nUnhandled Rejection\nError: teardown failed',
+    ]) {
+        for (const revision of ['baseline', 'candidate']) {
+            assert.throws(() => parsePerformanceLog(invalid, { revision, exitCode: 1 }), /timing/i);
+        }
+    }
+});
+
+test('all metrics and a green web result cannot substitute for completed engine assertions', async () => {
+    const { parsePerformanceLog } = await importSubject();
+    const valid = logFor();
+    assert.throws(() => parsePerformanceLog(valid, { exitCode: 1 }), /exit code/i);
+    for (const invalid of [
+        valid.replace('[perf] engine: PASS', ''),
+        valid + '\n[perf] engine: PASS',
+        valid.replace('[perf] engine: PASS', '[perf] engine: FAIL (exit 1)'),
+        valid.replace('[perf] engine: PASS', '[perf] engine: FAIL (signal SIGTERM)'),
+        valid + '\n[perf] web: PASS',
+        valid.replace('[invariants] grid: PASS', '[invariants] grid: FAIL'),
+        valid.replace('[invariants] adam: PASS', ''),
+        valid.replace('[invariants] sgd: PASS', '') + '\n[invariants] sgd: PASS',
+        valid + '\n[invariants] grid: PASS',
+    ]) assert.throws(() => parsePerformanceLog(invalid));
 });

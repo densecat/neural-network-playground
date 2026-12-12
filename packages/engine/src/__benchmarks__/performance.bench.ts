@@ -73,8 +73,9 @@ describe('Network performance benchmark', () => {
         const end = performance.now();
         const averageTime = (end - start) / iterations;
 
-        console.log(`Average applyGradients time (Adam, L2, Clip): ${averageTime.toFixed(4)}ms`);
         expectBenchmarkResult(net, averageTime);
+        console.log('[invariants] adam: PASS');
+        console.log(`Average applyGradients time (Adam, L2, Clip): ${averageTime.toFixed(4)}ms`);
         expect(averageTime).toBeLessThanOrEqual(BASELINE_120_PERCENT_MAX_MS.adamL2Clip);
     });
 
@@ -96,8 +97,9 @@ describe('Network performance benchmark', () => {
         const end = performance.now();
         const averageTime = (end - start) / iterations;
 
-        console.log(`Average applyGradients time (SGD zero-gradient adapter): ${averageTime.toFixed(4)}ms`);
         expectBenchmarkResult(net, averageTime);
+        console.log('[invariants] sgd: PASS');
+        console.log(`Average applyGradients time (SGD zero-gradient adapter): ${averageTime.toFixed(4)}ms`);
         expect(averageTime).toBeLessThanOrEqual(BASELINE_120_PERCENT_MAX_MS.sgd);
     });
 });

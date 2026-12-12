@@ -1,14 +1,18 @@
 import { defineConfig, devices } from '@playwright/test';
 import process from 'node:process';
+import { buildDigest } from './scripts/browser-evidence.mjs';
 import { resolvePlaywrightTarget } from './scripts/playwright-target.mjs';
 
 const isCI = Boolean(process.env.CI);
 const target = resolvePlaywrightTarget(process.env);
 const baseURL = target.baseURL;
+const qualification = process.env.NN_FORGE_REPORT_IDENTITY
+    ? { ...JSON.parse(process.env.NN_FORGE_REPORT_IDENTITY), buildSha256: buildDigest() }
+    : {};
 
 export default defineConfig({
     testDir: './tests/e2e',
-    metadata: { targetMode: target.mode, baseURL },
+    metadata: { ...qualification, targetMode: target.mode, baseURL },
     timeout: 45_000,
     expect: {
         timeout: 10_000,
@@ -19,7 +23,7 @@ export default defineConfig({
     workers: isCI ? 1 : undefined,
     reporter: [
         ['list'],
-        ['json', { outputFile: 'playwright-results.json' }],
+        ['json', { outputFile: process.env.NN_FORGE_REPORT_FILE ?? 'playwright-results.json' }],
         ['html', { outputFolder: 'playwright-report', open: 'never' }],
     ],
     use: {

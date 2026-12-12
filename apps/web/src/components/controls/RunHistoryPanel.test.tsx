@@ -750,6 +750,27 @@ describe('RunHistoryPanel V2 evidence memory', () => {
         expect(useExperimentMemoryStore.getState().records).toHaveLength(1);
     });
 
+    it.each([
+        [LEGACY_EXPERIMENT_MEMORY_STORAGE_KEY, 'Delete earlier runs', '{"schemaVersion":1}'],
+        [EXPERIMENT_MEMORY_STORAGE_KEY, 'Delete incompatible saved-run file', '{"schemaVersion":3}'],
+    ])('discards confirmation when %s is replaced during review', async (key, label, original) => {
+        window.localStorage.setItem(key, original);
+        await hydrateSingleton();
+        render(<RunHistoryPanel />);
+        await userEvent.click(screen.getByRole('button', { name: label }));
+        expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+        await hydrateSingleton();
+        expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+        const replacement = original + ' ';
+        window.localStorage.setItem(key, replacement);
+        await hydrateSingleton();
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect(window.localStorage.getItem(key)).toBe(replacement);
+        await userEvent.click(screen.getByRole('button', { name: label }));
+        await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+        await waitFor(() => expect(window.localStorage.getItem(key)).toBeNull());
+    });
+
     it('preserves legacy bytes through dismissal and deletes only explicitly', async () => {
         const raw = '{"schemaVersion":1,"records":[{"id":"old"}]}';
         window.localStorage.setItem(LEGACY_EXPERIMENT_MEMORY_STORAGE_KEY, raw);

@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
+import { browserIdentity, browserReport, buildDigest, digest, previousStep } from './browser-evidence.mjs';
 import { Buffer } from 'node:buffer';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdirSync, openSync, writeSync, closeSync, writeFileSync, renameSync } from 'node:fs';
+import { mkdirSync, readFileSync, openSync, writeSync, closeSync, writeFileSync, renameSync } from 'node:fs';
 import { constants } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,18 +22,29 @@ export async function runWithEvidence(name, command, args, directory = 'qualific
     const dirty = git('status', '--porcelain', '--untracked-files=no');
     const receipt = {
         schemaVersion: 1, name, command: [command, ...args],
+        id: randomUUID(), runId: process.env.GITHUB_RUN_ID ?? null, attempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
         source: { sha: git('rev-parse', 'HEAD'), tree: git('rev-parse', 'HEAD^{tree}'), trackedChanges: dirty === null ? null : dirty !== '' },
         nodeVersion: process.version,
         startedAt: new Date().toISOString(), completedAt: null,
         status: 'running', exitCode: null, signal: null, error: null,
     };
+    const env = { ...process.env };
+    if (Object.hasOwn(previousStep, name)) {
+        try { receipt.previousId = JSON.parse(readFileSync(join(directory, `${previousStep[name]}.json`), 'utf8')).id; }
+        catch { receipt.previousId = null; } // Let the command run, but never qualify a broken chain.
+        if (name !== 'recovery-rebuild') {
+            receipt.report = { path: browserReport(name), sha256: null };
+            env.NN_FORGE_REPORT_FILE = resolve(directory, receipt.report.path);
+            env.NN_FORGE_REPORT_IDENTITY = JSON.stringify(browserIdentity(receipt));
+        }
+    }
     const persist = () => {
         writeFileSync(`${destination}.tmp`, `${JSON.stringify(receipt, null, 2)}\n`);
         renameSync(`${destination}.tmp`, destination);
     };
     try { persist(); } catch (error) { closeSync(log); throw error; }
     return new Promise((resolvePromise, reject) => {
-        const child = spawn(command, args, { stdio: ['inherit', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+        const child = spawn(command, args, { env, stdio: ['inherit', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
         let ioError = null;
         let spawnError = null;
         let requestedSignal = null;
@@ -63,6 +76,16 @@ export async function runWithEvidence(name, command, args, directory = 'qualific
                 status: interruption ? 'interrupted' : exitCode === 0 && !ioError ? 'passed' : 'failed',
                 error: (spawnError ?? ioError)?.message ?? null,
             });
+            if (name === 'build' || Object.hasOwn(previousStep, name)) {
+                // Preserve the original command exit. The summary independently
+                // rejects missing, stale or invalid evidence even on a zero exit.
+                try { receipt.buildSha256 = buildDigest(); }
+                catch { receipt.buildSha256 = null; }
+                if (receipt.report) {
+                    try { receipt.report.sha256 = digest(readFileSync(env.NN_FORGE_REPORT_FILE)); }
+                    catch { receipt.report.sha256 = null; }
+                }
+            }
             try { closeSync(log); persist(); resolvePromise(receipt.exitCode); }
             catch (error) { reject(error); }
         });

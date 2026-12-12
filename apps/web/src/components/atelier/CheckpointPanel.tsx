@@ -32,9 +32,12 @@ export function CheckpointPanel({ training }: { training: TrainingHook }) {
     const branch = timeline.branch;
     const branchSource = timeline.checkpoints.find((point) => point.id === branch?.sourceCheckpointId);
     const previous = timeline.checkpoints.find((point) => point.id === branch?.previousCheckpointId);
-    const endpoint = timeline.checkpoints.find((point) => (
-        point.id === timeline.liveCheckpointId && point.step === branch?.targetStep
-    ));
+    // Until the new endpoint is committed, liveCheckpointId can still identify
+    // the previous trajectory at the same step as the requested branch target.
+    const endpoint = branch && branch.targetStep !== undefined && current >= branch.targetStep
+        ? timeline.checkpoints.find((point) => point.id === timeline.liveCheckpointId
+            && point.id !== branch.previousCheckpointId && point.step === branch.targetStep)
+        : undefined;
 
     async function applyCheckpoint(nextAction: CheckpointAction, checkpointId: number) {
         const state = useTrainingStore.getState();

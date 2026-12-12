@@ -23,7 +23,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/release-source"
           git rev-parse HEAD > "$RUNNER_TEMP/release-source/source-sha.txt"
           git archive --format=tar.gz --output="$RUNNER_TEMP/release-source/source.tar.gz" HEAD
-          sha256sum "$RUNNER_TEMP/release-source/source.tar.gz" > "$RUNNER_TEMP/release-source/source.sha256"
+          git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/release-source/source-tree.txt"
+          cd "$RUNNER_TEMP/release-source"
+          sha256sum source.tar.gz > source.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: release-source-${{ github.sha }}
@@ -37,7 +39,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 20.20.2
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Verify infrastructure helpers
@@ -78,15 +80,15 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 20.20.2
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium webkit
       - name: Build normal production output
-        run: env -u VITE_E2E_FAULTS pnpm build
+        run: env -u VITE_E2E_FAULTS node scripts/run-with-evidence.mjs build -- pnpm build
       - name: Verify the normal preview
         if: matrix.mode == 'preview'
-        run: pnpm test:e2e
+        run: node scripts/run-with-evidence.mjs preview -- pnpm test:e2e
       - name: Verify actual project-subpath hosting without isolation headers
         if: matrix.mode == 'subpath'
         shell: bash
@@ -104,10 +106,10 @@ jobs:
             sleep 1
           done
           test "$ready" -eq 1 || { cat "release-fixture.log"; exit 1; }
-          PLAYWRIGHT_BASE_URL=http://127.0.0.1:4174/neural-network-playground/ pnpm test:e2e
+          PLAYWRIGHT_BASE_URL=http://127.0.0.1:4174/neural-network-playground/ node scripts/run-with-evidence.mjs subpath -- pnpm test:e2e
       - name: Verify opt-in fault recovery
         if: matrix.mode == 'recovery'
-        run: pnpm test:e2e:recovery
+        run: node scripts/run-with-evidence.mjs recovery -- pnpm test:e2e:recovery
       - name: Preserve fault-enabled report before the normal rebuild
         if: always() && matrix.mode == 'recovery'
         shell: bash
@@ -117,15 +119,19 @@ jobs:
           if [ -d test-results ]; then mv test-results recovery-evidence/test-results; fi
       - name: Rebuild without fault injection
         if: always() && matrix.mode == 'recovery'
-        run: env -u VITE_E2E_FAULTS pnpm build
+        run: env -u VITE_E2E_FAULTS node scripts/run-with-evidence.mjs recovery-rebuild -- pnpm build
       - name: Verify restored normal output ignores fault requests
         if: always() && matrix.mode == 'recovery'
-        run: pnpm exec playwright test tests/e2e/worker-recovery.spec.ts --grep '@fault-disabled'
+        run: node scripts/run-with-evidence.mjs fault-disabled -- pnpm exec playwright test tests/e2e/worker-recovery.spec.ts --grep '@fault-disabled'
+      - name: Summarize browser qualification
+        if: always()
+        run: node scripts/summarize-qualification.mjs ${{ matrix.mode }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: release-browser-${{ matrix.mode }}-${{ github.sha }}
           path: |
+            qualification-evidence/
             playwright-report/
             test-results/
             recovery-evidence/
@@ -147,7 +153,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 20.20.2
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm install --frozen-lockfile

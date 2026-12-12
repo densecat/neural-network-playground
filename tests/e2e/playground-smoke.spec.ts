@@ -403,8 +403,26 @@ test('reduced motion disables shell animation and transitions', async ({ page })
     await load(page);
     await page.getByRole('button', { name:'Play training' }).click();
     await expect(transport(page)).toHaveAttribute('data-status','running');
-    const motion = await page.locator('.atelier button, .atelier-tabs').evaluateAll(nodes => nodes.map(node => ({ animation:getComputedStyle(node).animationName, transition:getComputedStyle(node).transitionDuration })));
-    expect(motion.every(value=>value.animation==='none' && value.transition.split(',').every(duration=>Number.parseFloat(duration)===0))).toBe(true);
+    // Live training can remove a suggestion button between resolving a
+    // locator and reading it. Detached nodes have empty CSSOM in WebKit.
+    // Query and inspect every shell control in the same browser task.
+    const motion = await page.evaluate(() => Array.from(
+        document.querySelectorAll('.atelier button, .atelier-tabs'),
+        node => {
+            const style = getComputedStyle(node);
+            return {
+                name: node.getAttribute('aria-label') ?? node.textContent,
+                visible: node.getClientRects().length > 0 && style.visibility === 'visible',
+                animation: style.animationName,
+                transition: style.transitionDuration,
+                animations: node.getAnimations().length,
+            };
+        },
+    ));
+    expect(motion.some(item => item.visible && item.name === 'Pause training')).toBe(true);
+    expect(motion.some(item => item.visible && item.name === 'Results views')).toBe(true);
+    expect(motion.filter(item => item.animation !== 'none' || item.animations !== 0
+        || !item.transition.split(',').every(value => Number.parseFloat(value) === 0))).toEqual([]);
     await page.getByRole('button', { name:'Pause training', exact:true }).click();
 });
 

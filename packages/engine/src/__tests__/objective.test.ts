@@ -18,6 +18,7 @@ import {
     meanSquaredError,
     meanSquaredErrorDelta,
 } from '../objective.js';
+import { NonFiniteNumericalError } from '../numericalError.js';
 import type { ObjectiveSpecV2 } from '../types.js';
 
 const finiteDifference = (fn: (value: number) => number, value: number): number => {
@@ -342,6 +343,27 @@ describe('compiled objective', () => {
 });
 
 describe('complete-gradient transform', () => {
+    it('validates each gradient value in the same read that contributes to its norm', () => {
+        let reads = 0;
+        const counted = (value: number) => ({
+            length: 1,
+            get 0() { reads++; return value; },
+        });
+        expect(gradientNorm([counted(3)], [counted(4)])).toBe(5);
+        expect(gradientNorm([[1e200, 1e200]])).toBe(1e200 * Math.SQRT2);
+        expect(reads).toBe(2);
+        expect(() => gradientNorm([{ length: 0.5 }])).toThrow(RangeError);
+    });
+
+    it.each([NaN, Infinity])('reports the exact location of non-finite gradient %s', (value) => {
+        expect(() => gradientNorm([[3], [4, value]])).toThrow(
+            new NonFiniteNumericalError('weightGradients[1][1]', value),
+        );
+        expect(() => gradientNorm([[3]], [[value]])).toThrow(
+            new NonFiniteNumericalError('biasGradients[0][0]', value),
+        );
+    });
+
     it('computes global norms and pure clip decisions', () => {
         expect(gradientNorm([new Float64Array([3])], [new Float64Array([4])])).toBe(5);
         expect(computeGradientTransform(5, { kind: 'none' })).toEqual({

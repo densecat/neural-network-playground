@@ -129,6 +129,62 @@ describe('version-2 experiment memory store', () => {
         expect(store.getState().pendingSave?.id).toBe(IDS[EXPERIMENT_MEMORY_MAX_RECORDS]);
     });
 
+    it('revalidates only the changed record under identical locked bytes, never a same-ID replacement', async () => {
+        const records = await Promise.all([makeRecord(0), makeRecord(1), makeRecord(2)]);
+        const raw = JSON.stringify({ kind: EXPERIMENT_MEMORY_ENVELOPE_KIND, schemaVersion: 2, records });
+        const storage = window.localStorage;
+        storage.setItem(EXPERIMENT_MEMORY_STORAGE_KEY, raw);
+        const store = createExperimentMemoryStore();
+        await store.getState().hydrate();
+        const untouched = store.getState().records[1];
+        const extra = await makeRecord(3);
+        const digest = vi.spyOn(crypto.subtle, 'digest');
+        expect(await store.getState().renameRecord(IDS[0], 'Updated')).toBe(true);
+        expect(digest).toHaveBeenCalledTimes(3);
+        expect(store.getState().records[1]).toBe(untouched);
+        digest.mockClear();
+        expect(await store.getState().saveRecord(extra)).toBe(true);
+        expect(digest).toHaveBeenCalledTimes(3);
+        expect(store.getState().records[2]).toBe(untouched);
+        expect(Object.isFrozen(untouched.snapshot.evaluationHistory[0])).toBe(true);
+        digest.mockClear();
+        const tampered = { ...records[1], recipeFingerprint: 'mismatch' };
+        storage.setItem(EXPERIMENT_MEMORY_STORAGE_KEY, JSON.stringify({
+            kind: EXPERIMENT_MEMORY_ENVELOPE_KIND, schemaVersion: 2, records: [records[0], tampered],
+        }));
+        expect(await store.getState().renameRecord(IDS[1], 'Must not restore')).toBe(false);
+        expect(digest.mock.calls.length).toBeGreaterThanOrEqual(3);
+        expect(store.getState().records.map((record) => record.id)).toEqual([IDS[0]]);
+        expect(store.getState().rejectedRecords[0].rawJson).toEqual(JSON.stringify(tampered));
+    });
+
+    it('allows explicit shrinking of an externally overfull file, but never growth or eviction', async () => {
+        const valid = await makeRecord();
+        const rejected = Array.from({ length: 21 }, (_, i) => ({ legacy: i }));
+        const raw = JSON.stringify({ kind: EXPERIMENT_MEMORY_ENVELOPE_KIND, schemaVersion: 2, records: [...rejected, valid] });
+        const storage = window.localStorage;
+        storage.setItem(EXPERIMENT_MEMORY_STORAGE_KEY, raw);
+        const store = createExperimentMemoryStore();
+        await store.getState().hydrate();
+        expect(await store.getState().renameRecord(valid.id, 'do not write')).toBe(false);
+        expect(storage.getItem(EXPERIMENT_MEMORY_STORAGE_KEY)).toBe(raw);
+        expect(await store.getState().deleteRejectedRecord(7)).toBe(true);
+        const kept = rejected.filter((_, i) => i !== 7);
+        expect(store.getState().records).toEqual([valid]);
+        expect(store.getState().rejectedRecords.map((row) => row.rawJson)).toEqual(kept.map((r) => JSON.stringify(r)));
+        const once = storage.getItem(EXPERIMENT_MEMORY_STORAGE_KEY)!;
+        expect(JSON.parse(once).records).toEqual([...kept, valid]);
+        expect(await store.getState().saveRecord(await makeRecord(1))).toBe(false);
+        expect(storage.getItem(EXPERIMENT_MEMORY_STORAGE_KEY)).toBe(once);
+        expect(await store.getState().deleteRejectedRecord(store.getState().rejectedRecords[0].sourceIndex)).toBe(true);
+        expect(store.getState().rejectedRecords).toHaveLength(19);
+        expect(JSON.parse(storage.getItem(EXPERIMENT_MEMORY_STORAGE_KEY)!).records).toEqual([...kept.slice(1), valid]);
+        expect(store.getState().pendingSave?.id).toBe(IDS[1]);
+        expect(await store.getState().deleteRejectedRecord(store.getState().rejectedRecords[0].sourceIndex)).toBe(true);
+        expect(await store.getState().retryPersistence()).toBe(true);
+        expect(store.getState().records.map((r) => r.id)).toEqual([IDS[1], IDS[0]]);
+    });
+
     it('preserves successful saves from independent stores with stale hydrated records', async () => {
         const first = createExperimentMemoryStore();
         const second = createExperimentMemoryStore();

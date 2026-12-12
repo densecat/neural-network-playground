@@ -8,7 +8,7 @@
         "build": "tsc && vite build",
         "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
         "preview": "vite preview",
-        "test": "NODE_OPTIONS=--experimental-require-module vitest run --pool=forks --reporter=dot --passWithNoTests",
+        "test": "NODE_OPTIONS=--experimental-require-module vitest run --pool=forks --reporter=dot",
         "test:perf": "NODE_OPTIONS=--experimental-require-module vitest run --config vitest.perf.config.ts --pool=forks --reporter=verbose"
     },
     "dependencies": {

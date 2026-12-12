@@ -31,11 +31,19 @@ export function useAtelierViewport() {
         sync();
         window.addEventListener('resize', schedule);
         window.visualViewport?.addEventListener('resize', schedule);
-        // A document zoom change affects layout without dispatching a window resize.
+        // CSS zoom can change the usable width without a window resize. Observe a
+        // viewport-wide box, not the document: opening neuron details changes the
+        // document's height and can invalidate the root during resize delivery.
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
-        observer?.observe(root);
+        const probe = document.createElement('div');
+        if (observer) {
+            probe.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:0;visibility:hidden';
+            document.body.append(probe);
+            observer.observe(probe);
+        }
         return () => {
             observer?.disconnect();
+            probe.remove();
             if (frame !== null) cancelAnimationFrame(frame);
             window.removeEventListener('resize', schedule);
             window.visualViewport?.removeEventListener('resize', schedule);

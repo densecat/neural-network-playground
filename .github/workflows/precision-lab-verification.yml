@@ -42,20 +42,13 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 20.20.2
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Run changed web tests first
-        shell: bash
-        run: |
-          mapfile -t tests < <(git diff --name-only origin/main...HEAD -- apps/web/src | grep -E '\.(test|spec)\.(ts|tsx)$' || true)
-          if [ "${#tests[@]}" -eq 0 ]; then
-            node scripts/run-with-evidence.mjs changed-tests -- node -e "console.log('No changed web tests to run.')"
-            exit 0
-          fi
-          args=()
-          for path in "${tests[@]}"; do args+=("${path#apps/web/}"); done
-          NODE_OPTIONS=--experimental-require-module node scripts/run-with-evidence.mjs changed-tests -- pnpm --filter @nn-playground/web exec vitest run "${args[@]}" --pool=forks --reporter=dot
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: node scripts/run-with-evidence.mjs changed-tests -- node scripts/changed-web-tests.mjs
       - name: Infrastructure contract tests
         run: node scripts/run-with-evidence.mjs helpers -- node --test scripts/*.test.mjs
       - name: Full package regression suite
@@ -105,7 +98,7 @@ jobs:
 
   browsers:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -117,10 +110,12 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 20.20.2
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium webkit
+      - name: Install browser runtimes and OS dependencies
+        timeout-minutes: 25
+        run: pnpm exec playwright install --with-deps chromium webkit
       - run: env -u VITE_E2E_FAULTS node scripts/run-with-evidence.mjs build -- pnpm build
       - name: Full normal preview contracts
         if: matrix.mode == 'preview'
@@ -148,7 +143,6 @@ jobs:
         shell: bash
         run: |
           mkdir -p recovery-evidence
-          if [ -f playwright-results.json ]; then mv playwright-results.json recovery-evidence/playwright-results.json; fi
           if [ -d playwright-report ]; then mv playwright-report recovery-evidence/playwright-report; fi
           if [ -d test-results ]; then mv test-results recovery-evidence/test-results; fi
       - name: Rebuild without fault injection
@@ -162,7 +156,7 @@ jobs:
         with:
           name: precision-browser-${{ matrix.mode }}-${{ github.sha }}
           path: |
-            playwright-results.json
+            qualification-evidence/*.playwright.json
             playwright-report/
             test-results/
             recovery-evidence/
@@ -201,7 +195,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 20.20.2
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm install --frozen-lockfile

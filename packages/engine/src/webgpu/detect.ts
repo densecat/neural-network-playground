@@ -39,11 +39,14 @@ export async function detectWebGPU(): Promise<GPUDevice | null> {
             _cached = null;
             return null;
         }
-        // The grid-predictor shader uses 9 storage buffers which exceeds
-        // the default per-stage limit of 8. Request a higher limit from
-        // the adapter when available.
-        const adapterLimit = adapter.limits?.maxStorageBuffersPerShaderStage ?? 8;
-        const requiredStorageBuffers = Math.min(adapterLimit, 10);
+        // The eight storage bindings share one offset table for biases and
+        // neuron activations. The metadata uniform is a separate limit.
+        const requiredStorageBuffers = 8;
+        const adapterLimit = adapter.limits?.maxStorageBuffersPerShaderStage ?? requiredStorageBuffers;
+        if (adapterLimit < requiredStorageBuffers) {
+            _cached = null;
+            return null;
+        }
         const device = await adapter.requestDevice({
             requiredLimits: {
                 maxStorageBuffersPerShaderStage: requiredStorageBuffers,

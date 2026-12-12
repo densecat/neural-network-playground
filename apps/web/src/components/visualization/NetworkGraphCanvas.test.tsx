@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import {
     NetworkGraphCanvas,
     classifyNeuronActivity,
+    summarizeNeuronGrid,
     computeChangedEdgeKeys,
     formatArchitectureStory,
     getCapacityLabel,
@@ -14,7 +15,7 @@ import {
 } from '../../worker/frameBuffer.ts';
 import { useTrainingStore } from '../../store/useTrainingStore.ts';
 import { useLayoutStore } from '../../store/useLayoutStore.ts';
-import { PREPARED_PRESETS } from '@nn-playground/shared';
+import { PREPARED_PRESETS, writeNormalizedHeatmap } from '@nn-playground/shared';
 import {
     installPreparedForTest,
     updateCompiledForTest,
@@ -330,6 +331,43 @@ describe('network topology helpers', () => {
         expect(classifyNeuronActivity(new Float32Array(20).fill(0), 'relu')).toBe('low');
         expect(classifyNeuronActivity(new Float32Array(20).fill(0.99), 'sigmoid')).toBe('saturated');
         expect(classifyNeuronActivity(new Float32Array([0.1, 0.2, 0.3, 0.4]), 'tanh')).toBeNull();
+    });
+
+    it('reads each sample once for the summary, then once to paint using its exact bounds', () => {
+        let reads = 0;
+        const samples = {
+            length: 4,
+            get 0() { reads++; return -0.5; },
+            get 1() { reads++; return 0.25; },
+            get 2() { reads++; return 0.75; },
+            get 3() { reads++; return 1.25; },
+        };
+        const image = { data: new Uint8ClampedArray(16) } as ImageData;
+        writeNormalizedHeatmap(samples, image, 220, { min: -0.5, max: 1.25 });
+        expect(reads).toBe(4);
+        const summary = summarizeNeuronGrid(samples, 'tanh');
+        expect(reads).toBe(8);
+        expect(summary).toEqual({ finite: true, min: -0.5, max: 1.25, health: null, intensity: 0.625 });
+    });
+
+    it('preserves exact bytes and intensity across 99 40×40 grids including constants', () => {
+        const grid = new Float32Array(40 * 40);
+        const expected = { data: new Uint8ClampedArray(grid.length * 4) } as ImageData;
+        const actual = { data: new Uint8ClampedArray(grid.length * 4) } as ImageData;
+        for (let tile = 0; tile < 99; tile++) {
+            for (let i = 0; i < grid.length; i++) {
+                grid[i] = tile < 3 ? tile - 1 : ((i * tile) % 127 - 63) / 40;
+            }
+            const summary = summarizeNeuronGrid(grid, 'tanh');
+            expect(summary.finite).toBe(true);
+            expect(summary.intensity).toBe(grid.reduce((sum, x) => sum + Math.min(1, Math.abs(x)), 0) / grid.length);
+            writeNormalizedHeatmap(grid, expected);
+            writeNormalizedHeatmap(grid, actual, 220, summary);
+            expect(actual.data.every((channel, i) => channel === expected.data[i])).toBe(true);
+        }
+        expect(classifyNeuronActivity([0, 0, 0, 1], 'relu')).toBeNull();
+        expect(classifyNeuronActivity([0.94, 0.94, 0.94, 1], 'tanh')).toBe('saturated');
+        expect(classifyNeuronActivity([0.94, 0.94, 0.94, 1], 'sigmoid')).toBeNull();
     });
 
     it('selects the most changed edges from consecutive weight snapshots', () => {

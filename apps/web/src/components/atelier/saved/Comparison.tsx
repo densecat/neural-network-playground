@@ -64,7 +64,9 @@ export function SavedRunComparison({ current, baseline, currentLabel, baselineLa
     const baselineEndpoint = baseline.snapshot.evaluation;
     const comparable = currentEndpoint.dataset.datasetKey === baselineEndpoint.dataset.datasetKey
         && currentEndpoint.objectiveKey === baselineEndpoint.objectiveKey;
-    const matched = showRecipeChanges ? latestSharedEvaluation(current.snapshot, baseline.snapshot) : null;
+    const shared = showRecipeChanges ? latestSharedEvaluation(current.snapshot, baseline.snapshot) : null;
+    const initialOnly = shared?.[0].model.step === 0;
+    const matched = initialOnly ? null : shared;
     const [left, right] = matched ?? [currentEndpoint, baselineEndpoint];
     const delta = left.test.values.dataLoss - right.test.values.dataLoss;
     const x = primaryRows(current, left);
@@ -76,7 +78,8 @@ export function SavedRunComparison({ current, baseline, currentLabel, baselineLa
     return <section role="group" aria-label={`Saved run comparison: ${currentLabel} and ${baselineLabel}`} className="saved-comparison">
         <button type="button" onClick={onBack}>← Saved runs</button>
         <h2 ref={heading} tabIndex={-1}>Compare experiments</h2>
-        {showRecipeChanges && (matched
+        {initialOnly && <p>Only the untrained initial step is shared. Showing saved endpoints without ranking them.</p>}
+        {showRecipeChanges && !initialOnly && (matched
             ? <p>Comparing full evaluations at shared step {left.model.step.toLocaleString()}.</p>
             : <p>No shared full-evaluation step. {currentLabel} was saved at step {currentEndpoint.model.step.toLocaleString()} and {baselineLabel} was saved at step {baselineEndpoint.model.step.toLocaleString()}.</p>)}
         {!comparable && <>

@@ -90,6 +90,26 @@ describe('MetricHistoryBuffer', () => {
         expect(buffer.versions.evaluationVersion).toBe(1);
     });
 
+    it('reuses the unmodified series across mixed append paths without aliasing overwritten slots', () => {
+        const buffer = new MetricHistoryBuffer({ trendCapacity: 2, evaluationCapacity: 2 });
+        buffer.prepareAppend(signalAt(1), evaluationAt(1)).commit();
+        const original = buffer.read();
+        buffer.prepareAppend(signalAt(2)).commit();
+        expect(buffer.read().evaluationHistory).toBe(original.evaluationHistory);
+        buffer.appendTrend(signalAt(3));
+        const trends = buffer.read().trendHistory;
+        expect(trends.map(point => point.model.step)).toEqual([2, 3]);
+        buffer.appendEvaluation(evaluationAt(2));
+        buffer.prepareAppend(undefined, evaluationAt(3)).commit();
+        expect(buffer.read().trendHistory).toBe(trends);
+        expect(buffer.read().evaluationHistory.map(point => point.evaluationId)).toEqual([2, 3]);
+        expect(original.trendHistory).toEqual([signalAt(1)]);
+        expect(original.evaluationHistory).toEqual([evaluationAt(1)]);
+        buffer.prepareReplacement(signalAt(4), evaluationAt(1)).commit();
+        expect(buffer.read().evaluationHistory).toEqual([evaluationAt(1)]);
+        expect(buffer.read().trendHistory).toEqual([signalAt(4)]);
+    });
+
     it('bounds each packed series independently while preserving chronological order', () => {
         const buffer = new MetricHistoryBuffer({ trendCapacity: 2, evaluationCapacity: 2 });
         buffer.appendTrend(signalAt(1));

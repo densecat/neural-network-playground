@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
     compileObjective,
     Network,
+    NonFiniteNumericalError,
     type CompiledTrainingContractV2,
     type NetworkConfig,
     type ObjectiveSpecV2,
@@ -310,6 +311,57 @@ describe('Network V2 objective-gradient updates', () => {
         expect(network.getRecentGradientSnapshot()).toEqual(before.recentGradient);
     });
 
+    it.each([
+        ['first step', undefined, 1e156],
+        ['corrected variance', undefined, 1e154],
+        ['existing moments', { kind: 'adam', beta1: 0.9, beta2: 0.999, epsilon: 1e-8 }, 1e156],
+        ['optimizer switch', { kind: 'sgd-momentum', momentum: 0.9 }, 1e156],
+    ] as const)('rejects an overflowing Adam update atomically: %s', (_, previous, x) => {
+        const optimizer = { kind: 'adam', beta1: 0.9, beta2: 0.999, epsilon: 1e-8 } as const;
+        const network = makeNetwork();
+        const control = makeNetwork();
+        if (previous) {
+            for (const model of [network, control]) {
+                const warmup = compileTraining(model, regressionObjective, {
+                    optimizer: previous,
+                    learningRate: 0.1,
+                });
+                model.trainBatchV2([[0]], [[0.1]], warmup);
+            }
+        }
+        const training = compileTraining(network, regressionObjective, { optimizer, learningRate: 0.1 });
+        const before = network.createCheckpoint();
+        const recent = network.getRecentGradientSnapshot();
+        const revision = network.getRevision();
+
+        // The bias update is finite, but the later weight has a finite gradient
+        // whose second moment or bias correction overflows.
+        expect(() => network.trainBatchV2([[x]], [[1]], training)).toThrow(NonFiniteNumericalError);
+        expect(network.createCheckpoint()).toEqual(before);
+        expect(network.getRecentGradientSnapshot()).toEqual(recent);
+        expect(network.getRevision()).toBe(revision);
+
+        expect(network.trainBatchV2([[0.25]], [[1]], training))
+            .toEqual(control.trainBatchV2([[0.25]], [[1]], training));
+        expect(network.createCheckpoint()).toEqual(control.createCheckpoint());
+        expect(network.captureSessionState(optimizer)).toEqual(control.captureSessionState(optimizer));
+    });
+
+    it('checks legacy Adam moments after clipping and before committing any parameter', () => {
+        const network = makeNetwork();
+        const training: TrainingConfig = {
+            learningRate: 0.1, batchSize: 1, lossType: 'mse', optimizer: 'adam',
+            momentum: 0, regularization: 'none', regularizationRate: 0, gradientClip: null,
+        };
+        const before = network.createCheckpoint();
+        expect(() => network.trainBatch([[1e156]], [[1]], training)).toThrow(NonFiniteNumericalError);
+        expect(network.createCheckpoint()).toEqual(before);
+        expect(network.getRevision()).toBe(0);
+        network.trainBatch([[1e156]], [[1]], { ...training, gradientClip: 1 });
+        expect(network.getStep()).toBe(1);
+        expect(network.createCheckpoint().vWeights[0][0]).toBeCloseTo(0.001, 12);
+    });
+
     it('preserves the legacy adapter while adding its L2 gradient exactly once', () => {
         const network = makeNetwork();
         network.setWeight(0, 0, 0, 10);
@@ -487,6 +539,57 @@ describe('Network V2 objective evidence', () => {
         expect(probe.parameterPositionCount).toBe(49);
         expect(probe.objectives).toHaveLength(49);
         expect(probe.centerObjective).toBeCloseTo(expectedCenter, 6);
+    });
+
+    it('restores one private landscape checkpoint and evaluates each coordinate from its base', () => {
+        // Force axes in different layers and nonzero moments.
+        const network = makeNetwork({ hiddenLayers: [1] });
+        network.setWeight(0, 0, 0, 0.25);
+        network.setWeight(1, 0, 0, -0.4);
+        const training = compileTraining(network, {
+            ...regressionObjective, penalty: { kind: 'l2', coefficient: 0.2, applyTo: 'weights' },
+        }, {
+            optimizer: { kind: 'adam', beta1: 0.9, beta2: 0.999, epsilon: 1e-8 },
+            learningRate: 0.01,
+        });
+        const inputs = [[-0.3], [0.7]];
+        const targets = [[-0.2], [0.4]];
+        network.trainBatchV2(inputs, targets, training);
+        const before = network.createCheckpoint();
+        const recent = network.getRecentGradientSnapshot();
+        const restores = vi.spyOn(Network.prototype, 'restoreCheckpoint');
+        const probe = network.probeObjectiveLandscape(inputs, targets, training, { gridSize: 7 });
+        const count = restores.mock.calls.length;
+        restores.mockRestore();
+        expect(count).toBe(1);
+
+        const oracle = new Network(network.config);
+        const expected = [];
+        for (const y of probe.axisB.offsets) {
+            for (const x of probe.axisA.offsets) {
+                oracle.restoreCheckpoint(before);
+                oracle.setWeight(0, 0, 0, before.weights[0][0] + x);
+                oracle.setWeight(1, 0, 0, before.weights[1][0] + y);
+                expected.push(oracle.evaluateObjective(inputs, targets, training.objective).totalObjective);
+            }
+        }
+        expect(probe.objectives).toEqual(new Float32Array(expected));
+        expect(network.createCheckpoint()).toEqual(before);
+        expect(network.getRecentGradientSnapshot()).toEqual(recent);
+        oracle.restoreCheckpoint(before);
+        network.trainBatchV2(inputs, targets, training);
+        oracle.trainBatchV2(inputs, targets, training);
+        expect(network.createCheckpoint()).toEqual(oracle.createCheckpoint());
+    });
+
+    it('rejects non-finite projected objective cells without mutating the live model', () => {
+        const network = makeNetwork({ inputSize: 2 });
+        network.setWeight(0, 0, 0, 1e21);
+        const before = network.createCheckpoint();
+        const training = compileTraining(network, regressionObjective);
+        expect(() => network.probeObjectiveLandscape([[1, 0]], [[0]], training))
+            .toThrow(NonFiniteNumericalError);
+        expect(network.createCheckpoint()).toEqual(before);
     });
 
     it('rejects an incompatible mutated objective before evaluation, trace, or landscape evidence', () => {

@@ -5,6 +5,7 @@ import { usePlaygroundStore } from '../../store/usePlaygroundStore.ts';
 import { useTrainingStore } from '../../store/useTrainingStore.ts';
 import { useLayoutStore } from '../../store/useLayoutStore.ts';
 import { updateCompiledForTest } from '../../test/playgroundStoreTestUtils.ts';
+import * as painter from './networkGraphPainter.ts';
 import * as frames from '../../worker/frameBuffer.ts';
 import { NetworkGraph } from './NetworkGraph.tsx';
 import { NetworkSelectionDeck } from './NetworkSelectionDeck.tsx';
@@ -91,8 +92,14 @@ for (const canvas of [true, false]) describe(canvas ? 'Canvas selection' : 'SVG 
         const node = screen.getByRole('button', { name: /^Hidden 1, Neuron 2/ });
         fireEvent.click(node);
         const close = screen.getByRole('button', { name: 'Clear selection' });
-        close.focus(); fireEvent.click(close);
+        act(() => close.focus()); fireEvent.click(close);
         expect(node).toHaveFocus();
+    });
+    it.each([NaN, Infinity])('rejects every heatmap when the final grid contains %s', (value) => {
+        snapshot.neuronGrids![11] = value;
+        const { container } = render(<Harness />);
+        expect(container.querySelectorAll('.network-graph-heatmap-slot')).toHaveLength(0);
+        expect(container.querySelectorAll('[data-grid-available="true"]')).toHaveLength(0);
     });
     it('hides grids from a different generation in graph and inspector', () => {
         snapshot = { ...snapshot, neuronGridsProvenance: { ...snapshot.neuronGridsProvenance!, model: { ...snapshot.neuronGridsProvenance!.model, generationId: 6 } } };
@@ -188,4 +195,50 @@ it('uses the Canvas nonnegative bias stroke for a zero-bias SVG hidden tile', ()
     const nodes = container.querySelectorAll('rect.network-node');
     expect(nodes[2]).toHaveAttribute('stroke','rgba(244, 99, 48, 0.7)');
     expect(nodes[3]).toHaveAttribute('stroke','rgba(59, 130, 246, 0.7)');
+});
+
+
+it('keeps changed-edge evidence through view-only paints and repeated revisions, not generation changes', () => {
+    const spy = vi.spyOn(painter, 'paintEdges');
+    setRenderer(true);
+    render(<Harness />);
+    const changed = () => spy.mock.calls.at(-1)![5]!.changedEdgeKeys;
+    const update = (generationId: number, revision: number, version: number) => {
+        const previous = snapshot.parameterProvenance!;
+        snapshot = {
+            ...snapshot,
+            parameterProvenance: { ...previous, model: { ...previous.model, generationId, revision } },
+        };
+        act(() => useTrainingStore.setState({ evidenceGenerationId: generationId, paramsVersion: version }));
+    };
+    expect(changed()?.size).toBe(0);
+    snapshot.weights![1] = 1;
+    update(7, 11, 1);
+    const first = changed();
+    expect(first).toEqual(new Set(['1:0:1']));
+    fireEvent.click(screen.getByRole('button', { name: 'Show positive edges' }));
+    expect(changed()).toBe(first);
+    snapshot = { ...snapshot, weights: snapshot.weights!.slice() };
+    update(7, 11, 2);
+    expect(changed()).toBe(first);
+    snapshot.weights![0] = -0.7;
+    update(7, 12, 3);
+    expect(changed()).toEqual(new Set(['1:0:0']));
+    snapshot.weights![1] = -1;
+    update(8, 1, 4);
+    expect(changed()?.size).toBe(0);
+});
+
+it('updates a focused SVG weight label and tooltip when its sign changes in place', () => {
+    setRenderer(false);
+    const { container } = render(<Harness />);
+    const edge = container.querySelector('[data-edge-key="1:0:1"]')!;
+    fireEvent.focus(edge);
+    expect(container.querySelector('.network-tooltip')).toHaveTextContent('Weight: -0.5000');
+    snapshot.weights![1] = 1;
+    act(() => useTrainingStore.setState({ paramsVersion: 1 }));
+    expect(edge).toHaveAttribute('aria-label', expect.stringContaining('Weight: 1.0000'));
+    expect(container.querySelector('.network-tooltip')).toHaveTextContent('Weight: 1.0000');
+    fireEvent.click(screen.getByRole('button', { name: 'Show negative edges' }));
+    expect(container.querySelector('.network-tooltip')).toBeNull();
 });

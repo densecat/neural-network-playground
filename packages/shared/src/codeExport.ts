@@ -198,6 +198,14 @@ function numpyActivationDefinition(act: string): string {
     }
 }
 
+// Preserve readable fixed decimals where exact, otherwise use a number's
+// shortest round-trip literal. Tiny weights can change a boundary decision.
+function numpyFloat(value: number): string {
+    if (Object.is(value, -0)) return '-0.0';
+    const short = value.toFixed(6);
+    return Number(short) === value ? short : String(value);
+}
+
 /**
  * Generate NumPy-compatible Python code.
  */
@@ -231,10 +239,10 @@ export function generateNumPy(
             const b = snapshot.biases[l];
             code += `W${l + 1} = np.array([\n`;
             for (const row of w) {
-                code += `    [${row.map((v) => v.toFixed(6)).join(', ')}],\n`;
+                code += `    [${row.map(numpyFloat).join(', ')}],\n`;
             }
             code += `])\n`;
-            code += `b${l + 1} = np.array([${b.map((v) => v.toFixed(6)).join(', ')}])\n\n`;
+            code += `b${l + 1} = np.array([${b.map(numpyFloat).join(', ')}])\n\n`;
         }
 
         code += `def predict(x):\n`;
@@ -303,9 +311,8 @@ export function generateTFJS(
         categoricalCrossEntropy: 'categoricalCrossentropy',
         huber: 'huberLoss',
     };
-    // TensorFlow.js compiled-loss strings pin Huber's transition point to 1;
-    // a custom closure is the only way to honor a recipe-tuned delta while
-    // matching the engine objective (0.5·a² below δ, δ·(a−δ/2) above).
+    // Use the differentiable TF.js primitive. With no weights it averages
+    // the scalar-output losses, and delta is its fourth argument.
     if (training.lossType === 'huber') {
         code += `const huberDelta = ${training.huberDelta ?? 1};\n\n`;
     }
@@ -318,17 +325,12 @@ export function generateTFJS(
     code += `model.compile({\n`;
     code += `  optimizer: ${optMap[training.optimizer] || 'tf.train.sgd(0.03)'},\n`;
     if (training.lossType === 'huber') {
-        code += `  loss: (yTrue, yPred) => {\n`;
-        code += `    const err = yTrue.sub(yPred);\n`;
-        code += `    const absErr = err.abs();\n`;
-        code += `    return absErr.lessEqual(huberDelta)\n`;
-        code += `        .where(err.square().mul(0.5), absErr.mul(huberDelta).sub(0.5 * huberDelta * huberDelta))\n`;
-        code += `        .mean();\n`;
-        code += `  },\n`;
+        code += `  loss: (yTrue, yPred) => tf.losses.huberLoss(yTrue, yPred, undefined, huberDelta),\n`;
     } else {
         code += `  loss: '${lossMap[training.lossType] || 'meanSquaredError'}',\n`;
     }
-    code += `  metrics: ['accuracy'],\n`;
+    const regression = training.lossType === 'mse' || training.lossType === 'huber';
+    code += `  metrics: ['${regression ? 'mae' : 'accuracy'}'],\n`;
     code += `});\n\n`;
 
     code += `// Training:\n`;

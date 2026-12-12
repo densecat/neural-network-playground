@@ -41,7 +41,9 @@ export {
     EXPERIMENT_MEMORY_MAX_RECORD_BYTES,
     EXPERIMENT_MEMORY_MAX_ENVELOPE_BYTES,
     compactEvenly,
+    compactSavedEvaluations,
     parseExperimentMemoryEnvelopeV2,
+    prepareExperimentMemoryWriteV2,
     serializeExperimentMemoryEnvelopeV2,
     validateExperimentRunRecordV2,
 } from './experimentMemory.js';

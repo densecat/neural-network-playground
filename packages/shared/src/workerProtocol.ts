@@ -1367,6 +1367,8 @@ export interface WorkerStatusMessage {
     type: 'status';
     protocolVersion: typeof WORKER_PROTOCOL_VERSION;
     runId: number;
+    /** Emitted by the worker to fence delayed stop/terminal messages after navigation. */
+    modelRevision?: number;
     status: 'idle' | 'running' | 'paused';
     pauseReason?: PauseReason | null;
     checkpointTimeline?: CheckpointTimeline;
@@ -1530,6 +1532,8 @@ export interface UpdateSpeedCommand {
  */
 export interface FrameAckCommand {
     type: 'frameAck';
+    runId: number;
+    snapshotId: number;
     protocolVersion: typeof WORKER_PROTOCOL_VERSION;
 }
 
@@ -1563,7 +1567,7 @@ function isWorkerToMainMessageUnchecked(x: unknown): x is WorkerToMainMessage {
     switch (m['type']) {
         case 'snapshot':
             return (
-                typeof m['snapshotId'] === 'number' &&
+                isPositiveInteger(m['snapshotId']) &&
                 m['scalars'] !== null &&
                 typeof m['scalars'] === 'object' &&
                 hasValidSnapshotArtifactProvenance(m) &&
@@ -1577,8 +1581,9 @@ function isWorkerToMainMessageUnchecked(x: unknown): x is WorkerToMainMessage {
                 hasExactOwnKeys(
                     m,
                     ['type', 'protocolVersion', 'runId', 'status'],
-                    ['pauseReason', 'checkpointTimeline'],
+                    ['pauseReason', 'checkpointTimeline', 'modelRevision'],
                 ) &&
+                (!('modelRevision' in m) || isNonNegativeInteger(m['modelRevision'])) &&
                 (
                     m['status'] === 'idle' ||
                     m['status'] === 'running' ||
@@ -1644,7 +1649,8 @@ export function isMainToWorkerCommand(x: unknown): x is MainToWorkerCommand {
                 ['type', 'protocolVersion', 'stepsPerFrame'],
             ) && isPositiveInteger(m['stepsPerFrame']);
         case 'frameAck':
-            return hasExactOwnKeys(m, ['type', 'protocolVersion']);
+            return hasExactOwnKeys(m, ['type', 'protocolVersion', 'runId', 'snapshotId'])
+                && isPositiveInteger(m['runId']) && isPositiveInteger(m['snapshotId']);
         default:
             return false;
     }

@@ -148,6 +148,14 @@ function getRunStateCopy(args: {
         };
     }
 
+    if (args.step === 0) {
+        return {
+            tone: 'idle',
+            title: 'Initial evaluation',
+            detail: 'These results describe the model before its first training step.',
+        };
+    }
+
     return {
         tone: 'idle',
         title: 'Trained snapshot',

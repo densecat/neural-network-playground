@@ -76,16 +76,21 @@ export function writeGridToImageData(
  * @param values    Raw activation values (any range)
  * @param imageData Target ImageData
  * @param alpha     Alpha channel value
+ * @param bounds    Optional exact extrema already computed for these values
  */
 export function writeNormalizedHeatmap(
     values: ArrayLike<number>,
     imageData: ImageData,
     alpha = 220,
+    bounds?: { readonly min: number; readonly max: number },
 ): void {
-    let min = Infinity, max = -Infinity;
-    for (let i = 0; i < values.length; i++) {
-        if (values[i] < min) min = values[i];
-        if (values[i] > max) max = values[i];
+    let min = bounds?.min ?? Infinity, max = bounds?.max ?? -Infinity;
+    if (!bounds) {
+        for (let i = 0; i < values.length; i++) {
+            const value = values[i];
+            if (value < min) min = value;
+            if (value > max) max = value;
+        }
     }
     const range = max - min || 1;
 

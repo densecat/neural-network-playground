@@ -45,6 +45,18 @@ describe('selected paths', () => {
         expect(ctx.globalAlpha).toBe(1);
         expect(ctx.setLineDash).toHaveBeenLastCalledWith([]);
     });
+    it('resolves a stationary hover against the active weight and filter', () => {
+        const stale = { layerIdx: 1, nodeIdx: 0, prevIdx: 0, weight: -0.5 };
+        const negative = context();
+        paintEdges(negative.ctx, positions, flat, stale, 'negative');
+        expect(negative.ctx.bezierCurveTo).not.toHaveBeenCalled();
+        const positive = context();
+        paintEdges(positive.ctx, positions, flat, stale, 'positive');
+        expect(positive.ctx.bezierCurveTo).toHaveBeenCalledTimes(1);
+        const missing = context();
+        paintEdges(missing.ctx, positions, { ...flat, weights: new Float32Array([NaN, -0.5]) }, stale);
+        expect(missing.ctx.bezierCurveTo).not.toHaveBeenCalled();
+    });
     it('keeps signed filters effective on selected paths', () => {
         const { ctx, strokes } = context();
         paintEdges(ctx, positions, flat, null, 'positive', { highlightedEdgeKeys: new Set(['1:0:0', '1:0:1']) });

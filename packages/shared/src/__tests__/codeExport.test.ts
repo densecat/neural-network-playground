@@ -168,6 +168,22 @@ describe("codeExport", () => {
   });
 
   describe("generateNumPy", () => {
+    it("round-trips the supplied parameter frame even at a classification boundary", () => {
+      const w = [Math.fround(0.50000006), 1e-8];
+      const bias = -0.5000001;
+      const output = generateNumPy(
+        { ...mockConfig, hiddenLayers: [] },
+        DEFAULT_TRAINING, DEFAULT_FEATURES,
+        { ...mockSnapshot, weights: [[w]], biases: [[bias]] },
+      );
+      const savedWeights = output.match(/W1 = np.array\(\[\s*\[([^\]]+)\]/)?.[1].split(",").map(Number);
+      const savedBias = Number(output.match(/b1 = np.array\(\[([^\]]+)\]/)?.[1]);
+      expect(savedWeights).toEqual(w);
+      expect(savedBias).toBe(bias);
+      // x=[1,1]: six-place rounding yields exactly zero, i.e. the opposite class.
+      expect(savedWeights![0] + savedWeights![1] + savedBias).toBeLessThan(0);
+    });
+
     it("generates NumPy code without snapshot", () => {
       const output = generateNumPy(
         mockConfig,
@@ -398,9 +414,31 @@ describe("codeExport", () => {
 
       expect(output).toContain("tf.train.adam(0.03, 0.9, 0.999, 3e-7)");
       expect(output).toContain("const huberDelta = 2.25;");
-      expect(output).toContain("absErr.lessEqual(huberDelta)");
-      expect(output).toContain(".where(err.square().mul(0.5), absErr.mul(huberDelta)");
+      expect(output).toContain(
+        "loss: (yTrue, yPred) => tf.losses.huberLoss(yTrue, yPred, undefined, huberDelta),",
+      );
+      expect(output).not.toContain("lessEqual(");
+      expect(output).not.toContain(".where(");
+      expect(output).toContain("metrics: ['mae']");
+      expect(output).not.toContain("metrics: ['accuracy']");
       expect(output).not.toContain("loss: 'huberLoss'");
+    });
+
+    it("reports absolute error for regression and accuracy for classifiers", () => {
+      const mse = generateTFJS(
+        { ...mockConfig, outputActivation: "linear" },
+        { ...DEFAULT_TRAINING, lossType: "mse" },
+        DEFAULT_FEATURES, null,
+      );
+      expect(mse).toContain("metrics: ['mae']");
+      expect(mse).toContain("loss: 'meanSquaredError'");
+      expect(mse).not.toContain("huberLoss");
+      expect(generateTFJS(
+        mockConfig, { ...DEFAULT_TRAINING, lossType: "crossEntropy" }, DEFAULT_FEATURES, null,
+      )).toContain("metrics: ['accuracy']");
+      expect(generateTFJS(
+        multiclassConfig, multiclassTraining, DEFAULT_FEATURES, null,
+      )).toContain("metrics: ['accuracy']");
     });
 
     it("emits LeakyReLU as a separate layer TensorFlow.js supports", () => {

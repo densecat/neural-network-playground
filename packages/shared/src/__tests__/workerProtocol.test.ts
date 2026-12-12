@@ -175,6 +175,19 @@ describe('strict V2 streaming protocol', () => {
         })).toBe(false);
     });
 
+    it('only accepts exact frame acknowledgements and finite status revisions', () => {
+        const ack = { type: 'frameAck', protocolVersion: 2 };
+        expect(isMainToWorkerCommand(ack)).toBe(false);
+        expect(isMainToWorkerCommand({ ...ack, runId: 2, snapshotId: 1 })).toBe(true);
+        for (const id of [-1, 0, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+            expect(isMainToWorkerCommand({ ...ack, runId: id, snapshotId: 1 })).toBe(false);
+            expect(isMainToWorkerCommand({ ...ack, runId: 1, snapshotId: id })).toBe(false);
+        }
+        const status = { type: 'status', protocolVersion: 2, runId: 2, status: 'paused' };
+        expect(isWorkerToMainMessage({ ...status, modelRevision: 0 })).toBe(true);
+        expect(isWorkerToMainMessage({ ...status, modelRevision: Number.NaN })).toBe(false);
+    });
+
     it('accepts strict snapshot frames with matching artifact provenance', () => {
         expect(isWorkerToMainMessage(validStrictSnapshot())).toBe(true);
         expect(isWorkerToMainMessage(validStrictHistogramSnapshot())).toBe(true);

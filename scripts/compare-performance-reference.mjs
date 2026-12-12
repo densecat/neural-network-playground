@@ -1,4 +1,5 @@
 import process from 'node:process';
+import { stripVTControlCharacters } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -69,12 +70,84 @@ function parseGridMetric(text, name) {
     return readUniqueMetric(name, [modern, legacy]);
 }
 
-export function parsePerformanceLog(text) {
-    if (typeof text !== 'string') {
-        throw new TypeError('Performance log must be text');
+// These are the printed local thresholds, not the paired runner's regression limits.
+// The immutable baseline predates assertion receipts. Never infer a timing-only
+// exception from the presence of measurements: an invariant can fail after them.
+const GRID_LIMITS = {
+    predictGrid: 11.2504, predictGridInto: 11.1464,
+    predictGridWithNeurons: 14.3731, predictGridWithNeuronsInto: 12.2388,
+};
+const GRID_TEST = 'src/__benchmarks__/grid_performance.bench.ts > Grid Prediction Performance Benchmark > measures and checks all grid prediction paths';
+const UPDATE_TEST = 'src/__benchmarks__/performance.bench.ts > Network performance benchmark > measures applyGradients execution time';
+
+function timingFailuresOnly(text, measurements) {
+    const lines = text.split(/\r?\n/).map((line) => line.trim());
+    const summaries = [...text.matchAll(/^\s*Tests\s+(\d+) failed(?:\s*\|\s*(\d+) passed)?\s+\(3\)\s*$/gm)];
+    if (summaries.length !== 1 || /Unhandled (?:Error|Rejection)|Uncaught Exception|^\s*Errors\s+\d+/im.test(text)) return false;
+    const [, failed, passed = '0'] = summaries[0];
+    if (Number(failed) + Number(passed) !== 3) return false;
+    const failures = new Set();
+    for (const [i, line] of lines.entries()) {
+        const title = /^FAIL\s+(.+)$/.exec(line)?.[1];
+        if (!title) continue;
+        if (failures.has(title)) return false;
+        failures.add(title);
+        if (title === GRID_TEST) {
+            if (lines[i + 1] !== 'Error: Performance budgets exceeded:') return false;
+            const names = new Set();
+            for (let k = i + 2; lines[k]?.startsWith('- '); k++) {
+                const entry = /^- (\w+): (\d+\.\d{4}) ms\/iteration \(limit (\d+\.\d{4}) ms\/iteration\)$/.exec(lines[k]);
+                if (!entry) return false;
+                const [, name, measured, limit] = entry;
+                if (names.has(name) || Number(limit) !== GRID_LIMITS[name]
+                    || Number(measured) !== measurements[name] || Number(measured) < Number(limit)) return false;
+                names.add(name);
+            }
+            if (names.size === 0) return false;
+        } else {
+            const sgd = title === `${UPDATE_TEST} (SGD zero-gradient adapter)`;
+            if (!sgd && title !== UPDATE_TEST) return false;
+            const assertion = /^AssertionError: expected ([\d.]+) to be less than or equal to ([\d.]+)$/.exec(lines[i + 1]);
+            if (!assertion || Number(assertion[2]) !== (sgd ? 1.6494 : 4.76844)
+                || Number(assertion[1]) <= Number(assertion[2])
+                || Number(Number(assertion[1]).toFixed(4)) !== measurements[sgd ? 'sgd' : 'adam']) return false;
+        }
     }
-    if (!/^\[perf\] web: PASS\s*$/m.test(text)) {
-        throw new Error('Performance log must contain a successful [perf] web: PASS summary');
+    return failures.size === Number(failed) && failures.size > 0;
+}
+
+function checkEngine(text, measurements, revision, exitCode) {
+    const engine = text.match(/^\[perf\] engine:.*$/gm) ?? [];
+    const passed = engine[0] === '[perf] engine: PASS';
+    if (engine.length !== 1 || (!passed && engine[0] !== '[perf] engine: FAIL (exit 1)')) {
+        throw new Error('Missing, duplicate or invalid engine outcome');
+    }
+    if (exitCode !== undefined && exitCode !== (passed ? 0 : 1)) {
+        throw new Error('Recorded exit code disagrees with engine and web outcomes');
+    }
+    if (revision !== 'baseline' || text.includes('[invariants]')) {
+        const receipts = [...text.matchAll(/^\[invariants\] .*$/gm)];
+        const targets = {
+            grid: /^predictGrid\w*:/m,
+            adam: /^Average applyGradients time \(Adam/m,
+            sgd: /^Average applyGradients time \(SGD/m,
+        };
+        for (const [name, pattern] of Object.entries(targets)) {
+            const matches = receipts.filter(([line]) => line === `[invariants] ${name}: PASS`);
+            if (receipts.length !== 3 || matches.length !== 1 || matches[0].index >= text.search(pattern)) {
+                throw new Error(`Missing, duplicate or late invariant receipt: ${name}`);
+            }
+        }
+    }
+    if (!passed && !timingFailuresOnly(text, measurements)) throw new Error('Engine failure is not exclusively a recognized timing overrun');
+}
+
+export function parsePerformanceLog(raw, { revision = 'candidate', exitCode } = {}) {
+    if (typeof raw !== 'string') throw new TypeError('Performance log must be text');
+    const text = stripVTControlCharacters(raw);
+    const web = text.match(/^\[perf\] web:.*$/gm) ?? [];
+    if (web.length !== 1 || web[0] !== '[perf] web: PASS') {
+        throw new Error('Performance log must contain one successful [perf] web: PASS summary');
     }
 
     const measurements = {
@@ -100,6 +173,7 @@ export function parsePerformanceLog(text) {
         )]),
     };
 
+    checkEngine(text, measurements, revision, exitCode);
     return Object.freeze(measurements);
 }
 
@@ -240,6 +314,13 @@ function parseExitsCsv(text, runCount) {
             }
         }
     }
+    for (const [index, row] of exits.entries()) {
+        const pass = Math.floor(index / 2) + 1;
+        const order = pass % 2 ? ['baseline', 'candidate'] : ['candidate', 'baseline'];
+        if (row.pass !== pass || row.revision !== order[index % 2]) {
+            throw new Error('Expected alternating baseline and candidate pairs');
+        }
+    }
     return Object.freeze(exits);
 }
 
@@ -271,13 +352,12 @@ export async function loadPerformanceReference(
     );
     const baselineRuns = [];
     const candidateRuns = [];
-    for (let pass = 1; pass <= policy.runCount; pass++) {
-        baselineRuns.push(parsePerformanceLog(
-            await readFile(resolve(root, `${pass}-baseline.log`), 'utf8'),
-        ));
-        candidateRuns.push(parsePerformanceLog(
-            await readFile(resolve(root, `${pass}-candidate.log`), 'utf8'),
-        ));
+    for (const row of exits) {
+        const { pass, revision } = row;
+        const runs = revision === 'baseline' ? baselineRuns : candidateRuns;
+        const log = await readFile(resolve(root, `${pass}-${revision}.log`), 'utf8');
+        try { runs.push(parsePerformanceLog(log, row)); }
+        catch (error) { throw new Error(`Pass ${pass} ${revision}: ${error.message}`); }
     }
     const assessment = assessPerformanceReference({ baselineRuns, candidateRuns }, policy);
     return Object.freeze({

@@ -790,6 +790,24 @@ const EMPTY_CHECKPOINT_TIMELINE: CheckpointTimeline = {
     restoredCheckpointId: null,
 };
 
+function committedPlotReceipts(): Pick<WorkerArtifactProvenanceV2, 'decisionBoundary' | 'neuronGrids'> {
+    // Read the atomically validated frame, not the last received message;
+    // seqlock misses and discarded frames must never become cache hits.
+    const frame = getFrameBuffer();
+    const size = GRID_SIZE * GRID_SIZE;
+    const boundaryReady = frame.outputGrid?.length === size || (
+        frame.multiclassClassGrid?.length === size && frame.multiclassConfidenceGrid?.length === size
+    );
+    const neuronsReady = frame.neuronGridLayout !== null
+        && frame.neuronGridLayout.gridSize === GRID_SIZE && frame.neuronGridLayout.count > 0
+        && frame.neuronGrids?.length === frame.neuronGridLayout.count * size;
+    return {
+        ...(boundaryReady && frame.decisionBoundaryProvenance
+            ? { decisionBoundary: frame.decisionBoundaryProvenance } : {}),
+        ...(neuronsReady && frame.neuronGridsProvenance ? { neuronGrids: frame.neuronGridsProvenance } : {}),
+    };
+}
+
 export function useTraining(): TrainingHook {
     // All refs first (stable hook order)
     const mountedRef = useRef(true);
@@ -814,6 +832,7 @@ export function useTraining(): TrainingHook {
     const mutationPauseResolveRef = useRef<(() => void) | null>(null);
     const mutationPauseRejectRef = useRef<((error: Error) => void) | null>(null);
     const manualActionPendingRef = useRef(false);
+    const queuedPlayRef = useRef<Promise<void> | null>(null);
     const stepsPerFrameRef = useRef(5);
     const isPlayingRef = useRef(false);
     const configSyncSeqRef = useRef(0);
@@ -833,6 +852,7 @@ export function useTraining(): TrainingHook {
     const reportWorkerError = useCallback((error: unknown, fallback: string) => {
         if (!mountedRef.current) return;
         const message = getErrorMessage(error, fallback);
+        queuedPlayRef.current = null;
         mutationPauseRejectRef.current?.(new Error(message));
         mutationPausePromiseRef.current = null;
         mutationPauseResolveRef.current = null;
@@ -1135,6 +1155,7 @@ export function useTraining(): TrainingHook {
                     ts.clearPauseReason();
                     ts.setStatus(msg.status);
                 } else if (msg.status === 'running') {
+                    if (mutationPausePromiseRef.current) return;
                     ts.clearPauseReason();
                     ts.setStatus('running');
                 }
@@ -1333,7 +1354,8 @@ export function useTraining(): TrainingHook {
             return;
         }
         void getWorkerApi()
-            .then((api) => api.updateDemand(demand))
+            .then((api) => api.updateDemand(demand, demand.needDecisionBoundary || demand.needNeuronGrids
+                ? committedPlotReceipts() : undefined))
             .catch((error: unknown) => {
                 reportWorkerError(error, 'Failed to update visualization demand.');
             });
@@ -1357,8 +1379,7 @@ export function useTraining(): TrainingHook {
 
     const play = useCallback(() => {
         const training = useTrainingStore.getState();
-        if (useTrainingStore.getState().runtimeSyncPending
-            || mutationPausePromiseRef.current !== null
+        if (training.runtimeSyncPending || isPlayingRef.current
             || manualActionPendingRef.current
             || training.pendingConfigSource !== null
             || selectCheckpointBranchComplete(training)) {
@@ -1378,6 +1399,28 @@ export function useTraining(): TrainingHook {
             });
         };
 
+        const pausing = mutationPausePromiseRef.current;
+        if (pausing !== null) {
+            if (queuedPlayRef.current === pausing) return;
+            queuedPlayRef.current = pausing;
+            const runId = training.evidenceGenerationId;
+            void pausing.then(() => {
+                if (queuedPlayRef.current !== pausing) return;
+                queuedPlayRef.current = null;
+                const current = useTrainingStore.getState();
+                if (mountedRef.current && initializedRef.current && !isPlayingRef.current
+                    && current.evidenceGenerationId === runId && !current.runtimeSyncPending
+                    && !manualActionPendingRef.current && !mutationPausePromiseRef.current
+                    && current.pendingConfigSource === null && !selectCheckpointBranchComplete(current)) {
+                    startTraining();
+                }
+            }, () => {
+                // pauseForMutation reports errors through its original caller.
+                if (queuedPlayRef.current === pausing) queuedPlayRef.current = null;
+            });
+            return;
+        }
+
         if (!initializedRef.current) {
             void initializeWorker().then((ready) => {
                 if (ready && mountedRef.current && !useTrainingStore.getState().runtimeSyncPending
@@ -1393,6 +1436,7 @@ export function useTraining(): TrainingHook {
     }, [initializeWorker, reportWorkerError]);
 
     const pause = useCallback(() => {
+        queuedPlayRef.current = null;
         if (!isPlayingRef.current && useTrainingStore.getState().status !== 'running') {
             return;
         }
@@ -1461,6 +1505,9 @@ export function useTraining(): TrainingHook {
                 : ts.prepareEvidenceAppend(
                     validateEvidenceAgainstPrepared(directEvidence, expectedPrepared),
                 );
+            // A previously requested paused visual may still be in the
+            // MessagePort queue after the independent Step RPC has committed.
+            discardPendingSnapshot(result.runId, resultRevision, 'step');
             updateFrameBuffer(framePatch, { requireArtifactProvenance: true });
             const frameVersions = getFrameVersions();
             ts.setFrameVersions(frameVersions);
@@ -1656,6 +1703,7 @@ export function useTraining(): TrainingHook {
             configSyncRejectionRef.current = null;
             streamSetupPromiseRef.current = null;
             initializationPromiseRef.current = null;
+            queuedPlayRef.current = null;
             mutationPauseRejectRef.current?.(new Error('Training hook unmounted'));
             mutationPausePromiseRef.current = null;
             mutationPauseResolveRef.current = null;

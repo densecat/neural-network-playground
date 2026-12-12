@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import process from 'node:process';
 import { measureWebBundle, assertBundleWithinLimits, BUNDLE_LIMITS } from './check-web-bundle-gzip.mjs';
+import { browserReport, previousStep, readBoundReport, validateBrowserStep } from './browser-evidence.mjs';
 import { loadPerformanceReference } from './compare-performance-reference.mjs';
 
 const limit = 8;
@@ -13,7 +14,7 @@ const invalid = (error) => ({ status: 'invalid', counts: null, error: text(error
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
 /** A summary never upgrades skipped, interrupted, absent or inconsistent evidence. */
-export function summarizePlaywright(report) {
+export function summarizePlaywright(report, phase) {
     try {
         if (!Array.isArray(report?.suites) || !Array.isArray(report.errors)) return invalid('Missing suites/errors');
         const counts = { expected: 0, unexpected: 0, flaky: 0, skipped: 0 };
@@ -21,6 +22,9 @@ export function summarizePlaywright(report) {
             if (!Number.isSafeInteger(report.stats?.[name]) || report.stats[name] < 0) return invalid('Invalid report counts');
         }
         const failures = [];
+        const dedicated = phase === 'recovery' || phase === 'fault-disabled';
+        const requiredTag = phase === 'recovery' ? '@fault-enabled' : '@fault-disabled';
+        const executed = new Set();
         const resultStatuses = new Set(['passed', 'failed', 'timedOut', 'skipped', 'interrupted']);
         let interrupted = false;
         function visit(suites, titles = []) {
@@ -32,6 +36,12 @@ export function summarizePlaywright(report) {
                             || !resultStatuses.has(test.expectedStatus ?? 'passed')
                             || test.results.some((result) => !resultStatuses.has(result?.status))) throw new Error('Invalid test status/results');
                         if (test.status === 'expected' && test.results.at(-1)?.status !== (test.expectedStatus ?? 'passed')) throw new Error('Expected test lacks a matching completed result');
+                        const positive = test.status === 'expected' && test.results.length === 1
+                            && test.results[0].status === 'passed' && !test.results[0].errors?.length;
+                        if (dedicated && test.status === 'expected' && (!positive || test.expectedStatus !== 'passed'
+                            || executed.has(test.projectName) || spec.file !== 'worker-recovery.spec.ts'
+                            || !spec.title.startsWith(`${requiredTag} `))) return invalid('Unexpected dedicated recovery case');
+                        if (positive) executed.add(test.projectName);
                         counts[test.status]++;
                         interrupted ||= test.results.some((result) => result.status === 'interrupted');
                         if (test.status === 'unexpected' || test.status === 'flaky') {
@@ -48,6 +58,10 @@ export function summarizePlaywright(report) {
         const errors = report.errors.map((error) => text(error.message ?? error.value));
         const status = interrupted ? 'interrupted' : errors.length || counts.unexpected || counts.flaky ? 'failed'
             : counts.expected ? 'passed' : counts.skipped ? 'skipped' : 'incomplete';
+        if (phase && status === 'passed' && (!executed.has('chromium') || !executed.has('webkit')
+            || (dedicated && (counts.expected !== 2 || counts.skipped !== 0)))) {
+            return { status: 'incomplete', counts, error: 'Expected executed passes in Chromium and WebKit' };
+        }
         return { status, counts, failures: failures.slice(0, limit), omittedFailures: Math.max(0, failures.length - limit), errors: errors.slice(0, limit), omittedErrors: Math.max(0, errors.length - limit) };
     } catch (error) { return invalid(error.message); }
 }
@@ -76,9 +90,9 @@ export function summarizeStep(receipt, sourceSha, expectedName = receipt?.name, 
 
 const modes = {
     focused: { steps: ['changed-tests', 'helpers', 'tests', 'lint', 'types', 'build', 'bundle'], reports: [] },
-    preview: { steps: ['build', 'preview'], reports: ['playwright-results.json'] },
-    subpath: { steps: ['build', 'subpath'], reports: ['playwright-results.json'] },
-    recovery: { steps: ['build', 'recovery', 'recovery-rebuild', 'fault-disabled'], reports: ['recovery-evidence/playwright-results.json', 'playwright-results.json'] },
+    preview: { steps: ['build', 'preview'], reports: ['preview'] },
+    subpath: { steps: ['build', 'subpath'], reports: ['subpath'] },
+    recovery: { steps: ['build', 'recovery', 'recovery-rebuild', 'fault-disabled'], reports: ['recovery', 'fault-disabled'] },
     performance: { steps: ['performance'], reports: [] },
 };
 
@@ -93,11 +107,27 @@ export async function summarizeQualification(mode, directory = 'qualification-ev
         trackedChanges = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim() !== '';
     } catch { /* missing provenance cannot pass */ }
     const summary = { schemaVersion: 1, mode, sourceSha, sourceTree, trackedChanges, runId: process.env.GITHUB_RUN_ID ?? null, attempt: process.env.GITHUB_RUN_ATTEMPT ?? null, steps: {}, reports: {} };
+    const receipts = {};
     for (const name of modes[mode].steps) {
-        try { summary.steps[name] = summarizeStep(readJson(join(directory, `${name}.json`)), sourceSha, name, sourceTree); }
+        try {
+            const receipt = receipts[name] = readJson(join(directory, `${name}.json`));
+            summary.steps[name] = summarizeStep(receipt, sourceSha, name, sourceTree);
+            if (modes[mode].reports.length && summary.steps[name].status === 'passed') {
+                validateBrowserStep(receipt, receipts[previousStep[name]], summary);
+                summary.steps[name].buildSha256 = receipt.buildSha256;
+            }
+        }
         catch (error) { summary.steps[name] = error.code === 'ENOENT' ? { status: 'missing' } : invalid(error.message); }
     }
-    for (const path of modes[mode].reports) summary.reports[path] = readPlaywrightReport(path);
+    for (const name of modes[mode].reports) {
+        const path = browserReport(name);
+        try {
+            const report = readBoundReport(directory, receipts[name]);
+            summary.reports[path] = { ...summarizePlaywright(report, name), sha256: receipts[name].report.sha256 };
+        } catch (error) {
+            summary.reports[path] = !receipts[name] || error.code === 'ENOENT' ? { status: 'missing' } : invalid(error.message);
+        }
+    }
     if (mode === 'focused') {
         try {
             const measurement = measureWebBundle('apps/web/dist');

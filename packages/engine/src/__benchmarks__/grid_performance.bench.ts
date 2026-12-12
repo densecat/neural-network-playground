@@ -106,15 +106,6 @@ describe('Grid Prediction Performance Benchmark', () => {
             },
         ];
 
-        for (const result of results) {
-            const medianRoundTotal = result.measured * result.iterationsPerRound;
-            console.log(
-                `${result.name}: ${result.measured.toFixed(4)}ms median per iteration; `
-                + `${medianRoundTotal.toFixed(4)}ms median round `
-                + `(${MEASURED_ROUNDS} rounds x ${result.iterationsPerRound} iterations)`,
-            );
-        }
-
         const reference = net.predictGrid(gridInputs);
         net.predictGridInto(gridInputs, predictionTarget);
         const neuronReference = net.predictGridWithNeurons(gridInputs);
@@ -146,6 +137,16 @@ describe('Grid Prediction Performance Benchmark', () => {
         }
         for (let i = 0; i < neuronReference.outputGrid.length; i++) {
             expect(outputTarget[i]).toBeCloseTo(neuronReference.outputGrid[i], 6);
+        }
+
+        console.log('[invariants] grid: PASS');
+        for (const result of results) {
+            const medianRoundTotal = result.measured * result.iterationsPerRound;
+            console.log(
+                `${result.name}: ${result.measured.toFixed(4)}ms median per iteration; `
+                + `${medianRoundTotal.toFixed(4)}ms median round `
+                + `(${MEASURED_ROUNDS} rounds x ${result.iterationsPerRound} iterations)`,
+            );
         }
 
         assertPerformanceBudgets(results);

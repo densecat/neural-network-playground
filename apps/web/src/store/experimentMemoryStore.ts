@@ -2,12 +2,14 @@ import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import {
     parseExperimentMemoryEnvelopeV2,
-    serializeExperimentMemoryEnvelopeV2,
+    prepareExperimentMemoryWriteV2,
+    EXPERIMENT_MEMORY_MAX_RECORDS,
     validateExperimentRunRecordV2,
 } from '@nn-playground/shared';
 import type {
     IncompatibleExperimentMemoryEnvelopeV2,
     ExperimentMemoryIssue,
+    ExperimentMemoryReadResultV2,
     ExperimentRunRecordV2,
     RejectedExperimentRunRecordV2,
 } from '@nn-playground/shared';
@@ -34,9 +36,9 @@ export interface ExperimentMemoryStore {
     removeRecord: (id: string) => Promise<boolean>;
     clearRecords: () => Promise<boolean>;
     deleteRejectedRecord: (sourceIndex: number) => Promise<boolean>;
-    deleteIncompatibleEnvelope: () => Promise<boolean>;
+    deleteIncompatibleEnvelope: (reviewedRaw?: string) => Promise<boolean>;
     dismissLegacyNotice: () => void;
-    deleteLegacyStorage: () => Promise<boolean>;
+    deleteLegacyStorage: (reviewedRaw?: string) => Promise<boolean>;
 }
 
 function storageIssue(error: unknown): ExperimentMemoryIssue {
@@ -79,7 +81,8 @@ export function createExperimentMemoryStore() {
     }
 
     const store = createStore<ExperimentMemoryStore>((set, get) => {
-        let persistedRaw: string | null = null;
+        // A private binding, never a record-ID cache or an editable store snapshot.
+        let persisted: { raw: string; parsed: ExperimentMemoryReadResultV2 } | null = null;
         const readStorage = async (): Promise<boolean> => {
             const previous = get();
             let legacyRaw: string | null = null;
@@ -87,7 +90,6 @@ export function createExperimentMemoryStore() {
             try {
                 legacyRaw = window.localStorage.getItem(LEGACY_EXPERIMENT_MEMORY_STORAGE_KEY);
                 raw = window.localStorage.getItem(EXPERIMENT_MEMORY_STORAGE_KEY);
-                persistedRaw = raw;
             } catch (error) {
                 set({
                     hydrationStatus: 'ready',
@@ -104,6 +106,7 @@ export function createExperimentMemoryStore() {
             }
 
             if (raw === null) {
+                persisted = null;
                 set({
                     hydrationStatus: 'ready',
                     records: Object.freeze([]),
@@ -118,7 +121,10 @@ export function createExperimentMemoryStore() {
                 return true;
             }
 
-            const parsed = await parseExperimentMemoryEnvelopeV2(raw);
+            const parsed = persisted?.raw === raw
+                ? persisted.parsed
+                : await parseExperimentMemoryEnvelopeV2(raw);
+            persisted = { raw, parsed };
             set({
                 hydrationStatus: 'ready',
                 records: parsed.records,
@@ -165,6 +171,7 @@ export function createExperimentMemoryStore() {
             rejectedRecords: readonly RejectedExperimentRunRecordV2[],
             pendingSaveOnFailure: ExperimentRunRecordV2 | null,
             pendingSaveOnSuccess: ExperimentRunRecordV2 | null,
+            removeRejectedIndex?: number,
         ): Promise<boolean> => {
             if (get().incompatibleEnvelope !== null) {
                 set({
@@ -173,20 +180,44 @@ export function createExperimentMemoryStore() {
                 });
                 return false;
             }
-            const serialized = await serializeExperimentMemoryEnvelopeV2(
-                records,
-                rejectedRecords.map((entry) => entry.rawJson),
-            );
-            if (!serialized.ok) {
-                set({
-                    persistenceError: firstIssue(serialized.issues, 'Experiment memory validation failed.'),
-                    pendingSave: pendingSaveOnFailure,
-                });
-                return false;
-            }
+            let raw: string;
+            let verified: ExperimentMemoryReadResultV2;
+            if (removeRejectedIndex !== undefined && persisted
+                && records.length + rejectedRecords.length >= EXPERIMENT_MEMORY_MAX_RECORDS) {
+                // Recovery only: remove exactly the explicitly rejected member of
+                // an already-overfull file, without allowing an over-limit save.
+                const source = persisted.parsed.rejectedRecords.find((entry) => entry.sourceIndex === removeRejectedIndex);
+                if (!source) return false;
+                const envelope = JSON.parse(persisted.raw) as { records: unknown[] };
+                if (JSON.stringify(envelope.records[removeRejectedIndex]) !== source.rawJson) return false;
+                envelope.records.splice(removeRejectedIndex, 1);
+                raw = JSON.stringify(envelope);
+                verified = await parseExperimentMemoryEnvelopeV2(raw);
+            } else {
+                const serialized = await prepareExperimentMemoryWriteV2(
+                    records,
+                    rejectedRecords.map((entry) => entry.rawJson),
+                );
+                if (!serialized.ok) {
+                    set({
+                        persistenceError: firstIssue(serialized.issues, 'Experiment memory validation failed.'),
+                        pendingSave: pendingSaveOnFailure,
+                    });
+                    return false;
+                }
 
-            const verified = await parseExperimentMemoryEnvelopeV2(serialized.value);
-            if (verified.records.length !== records.length || verified.rejectedRecords.length !== rejectedRecords.length) {
+                raw = serialized.value.json;
+                // Rejected siblings (duplicates in particular) can change status
+                // when a valid sibling moves or is deleted. Recheck those cases.
+                verified = rejectedRecords.length ? await parseExperimentMemoryEnvelopeV2(raw) : {
+                    records: serialized.value.records,
+                    rejectedRecords: Object.freeze([]),
+                    incompatibleEnvelope: null,
+                    envelopeIssues: Object.freeze([]),
+                };
+            }
+            if (verified.records.length !== records.length || verified.rejectedRecords.length !== rejectedRecords.length
+                || verified.rejectedRecords.some((row, index) => row.rawJson !== rejectedRecords[index].rawJson)) {
                 set({
                     persistenceError: firstIssue([], 'Delete the affected rejected records first. This change would otherwise restore rejected saved-run data.'),
                     pendingSave: pendingSaveOnFailure,
@@ -206,10 +237,11 @@ export function createExperimentMemoryStore() {
 
             try {
                 // Detect an older/uncoordinated client changing bytes while validation awaited.
-                if (window.localStorage.getItem(EXPERIMENT_MEMORY_STORAGE_KEY) !== persistedRaw) {
+                if (window.localStorage.getItem(EXPERIMENT_MEMORY_STORAGE_KEY) !== (persisted?.raw ?? null)) {
                     throw new Error('Saved-run storage changed during saving. Retry with the latest saved runs.');
                 }
-                window.localStorage.setItem(EXPERIMENT_MEMORY_STORAGE_KEY, serialized.value);
+                window.localStorage.setItem(EXPERIMENT_MEMORY_STORAGE_KEY, raw);
+                persisted = { raw, parsed: verified };
             } catch (error) {
                 set({ persistenceError: storageIssue(error), pendingSave: pendingSaveOnFailure });
                 return false;
@@ -356,12 +388,13 @@ export function createExperimentMemoryStore() {
                         candidate,
                         state.pendingSave,
                         state.pendingSave,
+                        state.rejectedRecords[index].sourceIndex,
                     );
                 }));
             },
 
-            deleteIncompatibleEnvelope: () => {
-                const target = get().incompatibleEnvelope?.rawJson;
+            deleteIncompatibleEnvelope: (reviewedRaw) => {
+                const target = reviewedRaw ?? get().incompatibleEnvelope?.rawJson;
                 return enqueue(() => mutate(async () => {
                     const state = get();
                     if (state.incompatibleEnvelope === null) return false;
@@ -382,6 +415,7 @@ export function createExperimentMemoryStore() {
                         set({ persistenceError: storageIssue(error) });
                         return false;
                     }
+                    persisted = null;
                     set({
                         records: Object.freeze([]),
                         rejectedRecords: Object.freeze([]),
@@ -394,8 +428,8 @@ export function createExperimentMemoryStore() {
 
             dismissLegacyNotice: () => set({ legacyNoticeDismissed: true }),
 
-            deleteLegacyStorage: () => {
-                const target = get().legacyRaw;
+            deleteLegacyStorage: (reviewedRaw) => {
+                const target = reviewedRaw ?? get().legacyRaw;
                 return enqueue(() => mutate(async () => {
                     if (target === null) return false;
                     if (window.localStorage.getItem(LEGACY_EXPERIMENT_MEMORY_STORAGE_KEY) !== target) {

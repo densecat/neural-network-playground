@@ -81,6 +81,34 @@ for (const viewport of [{ width: 1437, height: 742 }, { width: 735, height: 860 
     });
 }
 
+test('320px neuron details can open during resize delivery without a viewport loop', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+    await page.goto('./');
+    await ready(page);
+    await workspace(page, 'Network');
+    const before = await identity(page);
+    const neuron = page.getByRole('button', { name: 'Hidden 1, Neuron 1', exact: true });
+    await expect(neuron).toBeVisible();
+
+    // Force selection to coincide with resize delivery instead of relying on frame timing.
+    // Disconnect first: the test observer never sees the resulting layout change.
+    await neuron.evaluate((button) => new Promise<void>((resolve) => {
+        const once = new ResizeObserver(() => {
+            once.disconnect();
+            (button as HTMLButtonElement).click();
+            requestAnimationFrame(() => resolve());
+        });
+        once.observe(button);
+    }));
+    await expect(neuron).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('region', { name: 'Selected neuron details' })).toBeVisible();
+    expect(await identity(page)).toEqual(before);
+    expect(errors).toEqual([]);
+});
+
 interface PersistenceProbe { reject: boolean; writes: string[] }
 type ProbeWindow = Window & { __precisionPersistenceProbe: PersistenceProbe };
 

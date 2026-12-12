@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { NonFiniteNumericalError } from '../numericalError.js';
 import { getOptimizer, createOptimizerState } from '../optimizers.js';
 
 describe('SGD optimizer', () => {
@@ -67,6 +68,12 @@ describe('Adam optimizer', () => {
         const w = 1.0;
         const newW = adam.update(w, 0.5, 0.01, state, 0);
         expect(newW).toBeLessThan(w);
+    });
+
+    it.each([1e156, 2e154])('leaves prior moments intact on overflow for %s', (gradient) => {
+        const state = [0.5, 0.7];
+        expect(() => adam.update(0, gradient, 0.1, state, 0)).toThrow(NonFiniteNumericalError);
+        expect(state).toEqual([0.5, 0.7]);
     });
 
     it('state is updated after call', () => {

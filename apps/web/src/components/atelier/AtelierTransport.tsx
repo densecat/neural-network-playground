@@ -34,6 +34,7 @@ export function AtelierTransport({ training, onCheckpoints }: { training: Traini
     const running = status === 'running';
     const blocked = unavailableReason !== null;
     const branchFinished = branchComplete && pauseReason === 'max-steps';
+    const readyText = model && model.step > 0 ? 'Ready · choose Play to continue' : 'Ready · choose Play to begin';
     return <section className="atelier-transport" aria-label="Training controls" data-status={status} data-model-step={model?.step ?? 0} data-model-generation={model?.generationId} data-model-revision={model?.revision} data-lesson-target="transport">
         <div className="atelier-transport-row">
             <button type="button" className="atelier-primary" aria-label={running ? 'Pause training' : 'Play training'} disabled={!running && (blocked || branchComplete)} onClick={running ? training.pause : training.play}><Icon name={running ? 'pause' : 'play'} /><span>{running ? 'Pause' : 'Play'}</span></button>
@@ -42,7 +43,7 @@ export function AtelierTransport({ training, onCheckpoints }: { training: Traini
             <label>Speed <select aria-label="Steps per frame" value={stepsPerFrame} onChange={(event) => setStepsPerFrame(Number(event.target.value))}>{[1,5,10,25,50].map((n) => <option key={n} value={n}>{n}×</option>)}</select></label>
             <div className="atelier-transport-position"><div><span>Step </span><strong>{model?.step.toLocaleString() ?? '—'}</strong></div><div><span>Epoch </span><strong>{model?.epoch ?? '—'}</strong></div><button type="button" onClick={onCheckpoints} aria-label="Checkpoints" title="Session checkpoints"><Icon name="history" /><span>Checkpoints</span></button></div>
         </div>
-        <p className="atelier-transport-status" role="status" tabIndex={0}>{unavailableReason ?? (running ? 'Training · updates run locally in your browser' : branchFinished ? 'Branch finished · open Checkpoints to run another branch' : lifecycle.statusText ?? 'Ready · choose Play to begin')}</p>
+        <p className="atelier-transport-status" role="status" tabIndex={0}>{unavailableReason ?? (running ? 'Training · updates run locally in your browser' : branchFinished ? 'Branch finished · open Checkpoints to run another branch' : lifecycle.statusText ?? readyText)}</p>
     </section>;
 }
 

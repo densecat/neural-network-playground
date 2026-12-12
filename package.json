@@ -11,7 +11,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r test",
     "test:e2e": "playwright test",
-    "test:e2e:recovery": "pnpm run build:e2e && playwright test tests/e2e/worker-recovery.spec.ts --project=chromium --project=webkit --grep \"@fault-enabled\"",
+    "test:e2e:recovery": "pnpm run build:e2e && node scripts/run-recovery.mjs tests/e2e/worker-recovery.spec.ts --project=chromium --project=webkit --grep \"@fault-enabled\"",
     "test:engine": "pnpm --filter @nn-playground/engine test",
     "test:perf": "node scripts/run-performance-gates.mjs",
     "test:bundle": "node scripts/check-web-bundle-gzip.mjs",

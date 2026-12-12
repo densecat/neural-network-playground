@@ -19,10 +19,13 @@ export interface FlatNetworkView {
     layerSizes: number[];
 }
 
-export interface EdgeRef {
+export interface EdgeLocation {
     layerIdx: number; // destination layer (1..N)
     nodeIdx: number; // destination neuron index within layer
     prevIdx: number; // source neuron index within layer-1
+}
+
+export interface EdgeRef extends EdgeLocation {
     weight: number;
 }
 
@@ -49,6 +52,17 @@ export function shouldRenderEdge(weight: number, filter: EdgeFilter): boolean {
     if (filter === 'positive') return weight >= 0;
     if (filter === 'negative') return weight < 0;
     return true;
+}
+
+/** Hover stores geometry, never a weight from an older parameter frame. */
+export function resolveEdge(flat: FlatNetworkView | null, edge: EdgeLocation | null, filter: EdgeFilter): EdgeRef | null {
+    if (!flat || !edge) return null;
+    const { layerIdx, nodeIdx, prevIdx } = edge;
+    const sizes = flat.layerSizes;
+    if (layerIdx < 1 || layerIdx >= sizes.length || nodeIdx < 0 || nodeIdx >= sizes[layerIdx]
+        || prevIdx < 0 || prevIdx >= sizes[layerIdx - 1]) return null;
+    const weight = flat.weights[layerWeightOffset(sizes, layerIdx - 1) + nodeIdx * sizes[layerIdx - 1] + prevIdx];
+    return Number.isFinite(weight) && shouldRenderEdge(weight, filter) ? { layerIdx, nodeIdx, prevIdx, weight } : null;
 }
 
 // ── Visual constants (must match the SVG renderer for parity) ───────────────
@@ -168,7 +182,7 @@ export function paintEdges(
     ctx: CanvasRenderingContext2D,
     nodePositions: NodePos[][],
     flat: FlatNetworkView | null,
-    hovered: EdgeRef | null,
+    hoverLocation: EdgeLocation | null,
     filter: EdgeFilter = 'all',
     options: {
         highlightedEdgeKeys?: ReadonlySet<string>;
@@ -303,12 +317,13 @@ export function paintEdges(
 
     // Hovered edge gets its own stroke on top with the exact weight, so the
     // highlight is visually correct (not just a band approximation).
-    if (hovered && shouldRenderEdge(hovered.weight, filter)) {
+    const hovered = resolveEdge(flat, hoverLocation, filter);
+    if (hovered) {
         const prevLayer = nodePositions[hovered.layerIdx - 1];
         const layer = nodePositions[hovered.layerIdx];
         const prev = prevLayer?.[hovered.prevIdx];
         const node = layer?.[hovered.nodeIdx];
-        if (prev && node && Number.isFinite(hovered.weight)) {
+        if (prev && node) {
             const dx = cpX(prev, node);
             ctx.beginPath();
             ctx.moveTo(prev.x, prev.y);

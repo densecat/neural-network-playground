@@ -1,5 +1,5 @@
 // ── Core dense feed-forward network ──
-// Packed Float32Array storage for every hot-path buffer (weights, biases,
+// Packed Float64Array storage for every hot-path buffer (weights, biases,
 // gradients, optimizer moments, activation scratch). All inner loops are
 // plain arithmetic over typed arrays — no nested number[][][] walking, no
 // per-step allocations, no polymorphic function-pointer dispatch over
@@ -57,6 +57,7 @@ import { initWeightsInto, initBiasesInto } from './initialization.js';
 import { transformPoint } from './features.js';
 import type { FeatureSpec } from './features.js';
 import { PRNG } from './prng.js';
+import { checkedAdamParameter } from './optimizers.js';
 import { NonFiniteNumericalError } from './numericalError.js';
 
 type NetworkActivationKind = ActivationType | 'softmax';
@@ -123,6 +124,15 @@ function stableSigmoidScalar(x: number): number {
 }
 function actSoftplus(pre: Buf, out: Buf, n: number): void {
     for (let i = 0; i < n; i++) out[i] = stableSoftplusScalar(pre[i]);
+}
+
+/** Strict comparison preserves the lowest index on ties, before Float32 display conversion. */
+function winningClass(values: ArrayLike<number>): number {
+    let best = 0;
+    for (let k = 1; k < values.length; k++) {
+        if (values[k] > values[best]) best = k;
+    }
+    return best;
 }
 
 function actSoftmax(pre: Buf, out: Buf, n: number): void {
@@ -638,10 +648,6 @@ function computeCompiledLearningRate(
     }
 }
 
-function optimizerStateKind(optimizer: OptimizerSpecV2): TrainingConfig['optimizer'] {
-    return optimizer.kind === 'sgd-momentum' ? 'sgdMomentum' : optimizer.kind;
-}
-
 function normalizePositiveIntegerOption(
     value: number | undefined,
     name: string,
@@ -873,6 +879,20 @@ function toLossLandscapeParameter(parameter: LossLandscapeInternalParameter): Lo
     };
 }
 
+type AdamDraft = {
+    parameters: Float64Array;
+    firstMoments: Float64Array;
+    secondMoments: Float64Array;
+};
+
+function createAdamDraft(layer: Float64Array): AdamDraft {
+    return {
+        parameters: new Float64Array(layer.length),
+        firstMoments: new Float64Array(layer.length),
+        secondMoments: new Float64Array(layer.length),
+    };
+}
+
 // ── Network ─────────────────────────────────────────────────────────────────
 
 export class Network {
@@ -905,6 +925,7 @@ export class Network {
     private hasAdamState = false;
     private activeOptimizer: TrainingConfig['optimizer'] | null = null;
     private optimizerStep = 0;
+    private adamDraft?: { weights: AdamDraft[]; biases: AdamDraft[] };
 
     // Forward-pass scratch — preallocated once, reused every call.
     private preActs: Float64Array[] = [];
@@ -1049,6 +1070,7 @@ export class Network {
         end: number,
         objective: CompiledObjective,
         indices?: ArrayLike<number>,
+        confusionCounts?: Uint32Array,
     ): number {
         let dataLossSum = 0;
         const outputLayerIndex = this.preActs.length - 1;
@@ -1063,6 +1085,15 @@ export class Network {
             assertFiniteValue(sampleDataLoss, `dataLoss[${sampleIndex}]`);
             dataLossSum += sampleDataLoss;
             assertFiniteValue(dataLossSum, 'dataLoss sum');
+            if (confusionCounts) {
+                const target = targets[sampleIndex];
+                if (outputs.length === 1) {
+                    const predicted = outputs[0] >= 0.5 ? 1 : 0;
+                    confusionCounts[(target[0] >= 0.5 ? 2 : 0) + predicted]++;
+                } else {
+                    confusionCounts[winningClass(target) * 3 + winningClass(outputs)]++;
+                }
+            }
         }
         const sampleCount = end - start;
         const dataLoss = dataLossSum / sampleCount;
@@ -1070,23 +1101,38 @@ export class Network {
         return dataLoss;
     }
 
-    /** Predictive data loss under the same compiled objective used by V2 training. */
+    /**
+     * Predictive data loss under the V2 training objective. Optional classification
+     * counts are reset and filled row-major (actual × predicted) during that same
+     * pass. Read the counts only after success. No activation buffers escape.
+     */
     evaluateDataLoss(
         inputs: number[][],
         targets: number[][],
         objective: CompiledObjective,
+        confusionCounts?: Uint32Array,
     ): number {
         assertBatchShapes(inputs, targets, this.config.inputSize, this.config.outputSize);
         if (inputs.length === 0) {
             throw new RangeError('V2 evaluation must contain at least one sample');
         }
         assertCompiledObjectiveCompatibility(objective, this.config);
+        if (confusionCounts !== undefined) {
+            const expected = this.config.outputActivation === 'softmax' ? 9 : 4;
+            if (this.config.outputActivation === 'linear'
+                || !(confusionCounts instanceof Uint32Array) || confusionCounts.length !== expected) {
+                throw new RangeError('confusion counts must match a binary or three-class classifier');
+            }
+            confusionCounts.fill(0);
+        }
         return this.evaluateCompiledDataLossSelection(
             inputs,
             targets,
             0,
             inputs.length,
             objective,
+            undefined,
+            confusionCounts,
         );
     }
 
@@ -1095,8 +1141,9 @@ export class Network {
         inputs: number[][],
         targets: number[][],
         objective: CompiledObjective,
+        confusionCounts?: Uint32Array,
     ): ObjectiveBreakdown {
-        const dataLoss = this.evaluateDataLoss(inputs, targets, objective);
+        const dataLoss = this.evaluateDataLoss(inputs, targets, objective, confusionCounts);
         const regularizationPenalty = objective.regularizationPenalty(this.weights);
         return buildObjectiveBreakdown(dataLoss, regularizationPenalty);
     }
@@ -1291,9 +1338,21 @@ export class Network {
                 this.finishTrainingUpdate(true);
                 return;
             }
-            this.scaleAndCaptureRecentGradient(clipScale);
-            this.prepareOptimizer(training.optimizer);
-            this.applyLegacyOptimizerOnly(training, lr);
+            if (training.optimizer === 'adam') {
+                this.stepAdam(
+                    lr,
+                    training.adamBeta1 ?? 0.9,
+                    training.adamBeta2 ?? 0.999,
+                    training.adamEps ?? 1e-8,
+                    clipScale,
+                );
+                this.scaleAndCaptureRecentGradient(clipScale);
+            } else {
+                this.scaleAndCaptureRecentGradient(clipScale);
+                this.prepareOptimizer('sgdMomentum');
+                this.ensureMomentumState();
+                this.stepMomentum(lr, training.momentum ?? 0.9);
+            }
             this.finishTrainingUpdate();
         } catch (error) {
             this.zeroGradientAccumulators();
@@ -1514,38 +1573,18 @@ export class Network {
         this.hasAdamState = true;
     }
 
-    private applyLegacyOptimizerOnly(training: TrainingConfig, learningRate: number): void {
-        switch (training.optimizer) {
-            case 'sgd':
-                this.stepSGD(learningRate);
-                break;
-            case 'sgdMomentum':
-                this.ensureMomentumState();
-                this.stepMomentum(learningRate, training.momentum ?? 0.9);
-                break;
-            case 'adam':
-                this.ensureAdamState();
-                this.stepAdam(
-                    learningRate,
-                    training.adamBeta1 ?? 0.9,
-                    training.adamBeta2 ?? 0.999,
-                    training.adamEps ?? 1e-8,
-                );
-                break;
-        }
-    }
-
     private applyCompiledOptimizerOnly(optimizer: OptimizerSpecV2, learningRate: number): void {
         switch (optimizer.kind) {
             case 'sgd':
+                this.prepareOptimizer('sgd');
                 this.stepSGD(learningRate);
                 break;
             case 'sgd-momentum':
+                this.prepareOptimizer('sgdMomentum');
                 this.ensureMomentumState();
                 this.stepMomentum(learningRate, optimizer.momentum);
                 break;
             case 'adam':
-                this.ensureAdamState();
                 this.stepAdam(
                     learningRate,
                     optimizer.beta1,
@@ -1599,48 +1638,54 @@ export class Network {
         beta1: number,
         beta2: number,
         eps: number,
+        gradientScale = 1,
     ): void {
-        // Bias-corrected step counter starts at 1 on the first call
-        // (matches legacy behaviour: `step + 1` inside the old optimizer).
-        const step = this.optimizerStep + 1;
+        // Stage all parameters, including bias corrections, before changing
+        // optimizer kind, recent gradients, or any saved moment. A late
+        // overflow must leave the previous checkpoint fully usable.
+        const draft = this.adamDraft ??= {
+            weights: this.weights.map(createAdamDraft),
+            biases: this.biases.map(createAdamDraft),
+        };
+        const continuing = this.activeOptimizer === 'adam';
+        const step = (continuing ? this.optimizerStep : 0) + 1;
         const b1c = 1 - Math.pow(beta1, step);
         const b2c = 1 - Math.pow(beta2, step);
         const oneMinusB1 = 1 - beta1;
         const oneMinusB2 = 1 - beta2;
 
+        for (let group = 0; group < 2; group++) {
+            const parameters = group === 0 ? this.biases : this.weights;
+            const gradients = group === 0 ? this.biasGrads : this.weightGrads;
+            const first = group === 0 ? this.mBiases : this.mWeights;
+            const second = group === 0 ? this.vBiases : this.vWeights;
+            const next = group === 0 ? draft.biases : draft.weights;
+            for (let l = 0; l < parameters.length; l++) {
+                const previousM = continuing ? first[l] : undefined;
+                const previousV = continuing ? second[l] : undefined;
+                const layer = next[l];
+                const values = parameters[l];
+                const grads = gradients[l];
+                for (let i = 0; i < values.length; i++) {
+                    const g = grads[i] * gradientScale;
+                    const m = beta1 * (previousM?.[i] ?? 0) + oneMinusB1 * g;
+                    const v = beta2 * (previousV?.[i] ?? 0) + oneMinusB2 * g * g;
+                    layer.parameters[i] = checkedAdamParameter(values[i], m, v, b1c, b2c, lr, eps);
+                    layer.firstMoments[i] = m;
+                    layer.secondMoments[i] = v;
+                }
+            }
+        }
+
+        this.prepareOptimizer('adam');
+        this.ensureAdamState();
         for (let l = 0; l < this.weights.length; l++) {
-            const w = this.weights[l];
-            const b = this.biases[l];
-            const wg = this.weightGrads[l];
-            const bg = this.biasGrads[l];
-            const mw = this.mWeights[l];
-            const mb = this.mBiases[l];
-            const vw = this.vWeights[l];
-            const vb = this.vBiases[l];
-
-            const bn = b.length;
-            for (let i = 0; i < bn; i++) {
-                const g = bg[i];
-                const m = beta1 * mb[i] + oneMinusB1 * g;
-                mb[i] = m;
-                const v = beta2 * vb[i] + oneMinusB2 * g * g;
-                vb[i] = v;
-                const mHat = m / b1c;
-                const vHat = v / b2c;
-                b[i] -= lr * mHat / (Math.sqrt(vHat) + eps);
-            }
-
-            const wn = w.length;
-            for (let i = 0; i < wn; i++) {
-                const g = wg[i];
-                const m = beta1 * mw[i] + oneMinusB1 * g;
-                mw[i] = m;
-                const v = beta2 * vw[i] + oneMinusB2 * g * g;
-                vw[i] = v;
-                const mHat = m / b1c;
-                const vHat = v / b2c;
-                w[i] -= lr * mHat / (Math.sqrt(vHat) + eps);
-            }
+            this.weights[l].set(draft.weights[l].parameters);
+            this.mWeights[l].set(draft.weights[l].firstMoments);
+            this.vWeights[l].set(draft.weights[l].secondMoments);
+            this.biases[l].set(draft.biases[l].parameters);
+            this.mBiases[l].set(draft.biases[l].firstMoments);
+            this.vBiases[l].set(draft.biases[l].secondMoments);
         }
     }
 
@@ -1697,6 +1742,7 @@ export class Network {
         end: number,
         training: CompiledTrainingContractV2,
         indices?: ArrayLike<number>,
+        preview?: { activations: MomentAggregate[]; signals: AbsAggregate[] },
     ): BatchTrainingResult {
         const sampleCount = end - start;
         const objective = training.objective;
@@ -1716,7 +1762,17 @@ export class Network {
                 );
                 assertFiniteValue(sampleDataLoss, `dataLoss[${sampleIndex}]`);
                 dataLossSum += sampleDataLoss;
+                if (preview) {
+                    for (let l = 0; l < this.outputs.length; l++) {
+                        addMomentValues(preview.activations[l], this.outputs[l]);
+                    }
+                }
                 this.backwardCompiled(target, objective);
+                if (preview) {
+                    for (let l = 0; l < this.deltas.length; l++) {
+                        addAbsValues(preview.signals[l], this.deltas[l]);
+                    }
+                }
             }
 
             const dataLoss = dataLossSum / sampleCount;
@@ -1750,9 +1806,8 @@ export class Network {
                 { minInclusive: true },
             );
 
-            this.captureRecentGradient();
-            this.prepareOptimizer(optimizerStateKind(training.optimizer));
             this.applyCompiledOptimizerOnly(training.optimizer, learningRate);
+            this.captureRecentGradient();
             this.finishTrainingUpdate();
             const postUpdateDataLoss = this.evaluateCompiledDataLossSelection(
                 inputs,
@@ -1957,24 +2012,17 @@ export class Network {
         const signalAggregates = this.deltas.map(() => createAbsAggregate());
         const activationAggregates = this.outputs.map(() => createMomentAggregate());
 
-        for (let sampleIndex = 0; sampleIndex < inputs.length; sampleIndex++) {
-            this.forwardInto(inputs[sampleIndex]);
-            for (let layerIndex = 0; layerIndex < this.outputs.length; layerIndex++) {
-                addMomentValues(activationAggregates[layerIndex], this.outputs[layerIndex]);
-            }
-            this.backwardCompiled(targets[sampleIndex], training.objective);
-            for (let layerIndex = 0; layerIndex < this.deltas.length; layerIndex++) {
-                addAbsValues(signalAggregates[layerIndex], this.deltas[layerIndex]);
-            }
-        }
-
-        this.zeroGradientAccumulators();
         const learningRate = computeCompiledLearningRate(
             training.learningRate,
             this.currentStep,
             training.schedule,
         );
-        const result = this.trainBatchV2(inputs, targets, training);
+        // The public preview already validated this exact batch. Collect the
+        // layer summaries in the dry run rather than replaying its gradients.
+        const result = this.trainValidatedBatchV2(inputs, targets, 0, inputs.length, training, undefined, {
+            activations: activationAggregates,
+            signals: signalAggregates,
+        });
         const layers: BackpropExplanationLayer[] = [];
 
         for (let layerIndex = 0; layerIndex < this.weights.length; layerIndex++) {
@@ -2043,6 +2091,7 @@ export class Network {
         const offsets = buildLossLandscapeOffsets(gridSize, radius);
         const checkpoint = this.createCheckpoint();
         const dryRun = new Network(this.config);
+        dryRun.restoreCheckpoint(checkpoint);
         const losses = new Float32Array(gridSize * gridSize);
         let minLoss = Number.POSITIVE_INFINITY;
         let maxLoss = Number.NEGATIVE_INFINITY;
@@ -2052,9 +2101,8 @@ export class Network {
 
         for (let row = 0; row < gridSize; row++) {
             for (let col = 0; col < gridSize; col++) {
-                dryRun.restoreCheckpoint(checkpoint);
-                dryRun.applyLossLandscapeOffset(axisA, offsets[col]);
-                dryRun.applyLossLandscapeOffset(axisB, offsets[row]);
+                dryRun.setLossLandscapeOffset(checkpoint, axisA, offsets[col]);
+                dryRun.setLossLandscapeOffset(checkpoint, axisB, offsets[row]);
                 const loss = Math.fround(dryRun.evaluateLossOnly(
                     inputs,
                     targets,
@@ -2125,6 +2173,7 @@ export class Network {
         const offsets = buildLossLandscapeOffsets(gridSize, radius);
         const checkpoint = this.createCheckpoint();
         const dryRun = new Network(this.config);
+        dryRun.restoreCheckpoint(checkpoint);
         const objectives = new Float32Array(parameterPositionCount);
         let minObjective = Number.POSITIVE_INFINITY;
         let maxObjective = Number.NEGATIVE_INFINITY;
@@ -2134,9 +2183,8 @@ export class Network {
 
         for (let row = 0; row < gridSize; row++) {
             for (let col = 0; col < gridSize; col++) {
-                dryRun.restoreCheckpoint(checkpoint);
-                dryRun.applyLossLandscapeOffset(axisA, offsets[col]);
-                dryRun.applyLossLandscapeOffset(axisB, offsets[row]);
+                dryRun.setLossLandscapeOffset(checkpoint, axisA, offsets[col]);
+                dryRun.setLossLandscapeOffset(checkpoint, axisB, offsets[row]);
                 const dataLoss = dryRun.evaluateCompiledDataLossSelection(
                     inputs,
                     targets,
@@ -2216,8 +2264,14 @@ export class Network {
         throw new RangeError('loss landscape probe requires at least two trainable weights');
     }
 
-    private applyLossLandscapeOffset(parameter: LossLandscapeInternalParameter, offset: number): void {
-        this.weights[parameter.layerIndex][parameter.flatIndex] += offset;
+    private setLossLandscapeOffset(
+        base: NetworkCheckpoint,
+        { layerIndex, flatIndex }: LossLandscapeInternalParameter,
+        offset: number,
+    ): void {
+        // Evaluation changes no parameters. Reset only the two probed weights
+        // from the immutable checkpoint, never by accumulating cell offsets.
+        this.weights[layerIndex][flatIndex] = base.weights[layerIndex][flatIndex] + offset;
     }
 
     private evaluateLossOnly(
@@ -2311,6 +2365,7 @@ export class Network {
         gridInputs: number[][],
         classTarget: Uint8Array,
         confidenceTarget: Float32Array | Float64Array,
+        neuronTarget?: Float32Array | Float64Array,
     ): void {
         if (this.config.outputSize !== 3 || this.config.outputActivation !== 'softmax') {
             throw new RangeError('multiclass boundary prediction requires a 3-output softmax network');
@@ -2319,17 +2374,12 @@ export class Network {
             throw new RangeError('multiclass boundary targets must match the grid input length');
         }
 
+        if (neuronTarget) this.assertNeuronCapacity(neuronTarget, gridInputs.length);
+        const toFloat32 = neuronTarget instanceof Float32Array;
         for (let i = 0, len = gridInputs.length; i < len; i++) {
             const out = this.forwardInto(gridInputs[i]);
-            let bestClass = 0;
-            let bestConfidence = out[0];
-            for (let classIndex = 1; classIndex < out.length; classIndex++) {
-                const confidence = out[classIndex];
-                if (confidence > bestConfidence) {
-                    bestClass = classIndex;
-                    bestConfidence = confidence;
-                }
-            }
+            const bestClass = winningClass(out);
+            const bestConfidence = out[bestClass];
             if (!Number.isFinite(bestConfidence)) {
                 throw new NonFiniteNumericalError(
                     `multiclassBoundary.confidence[${i}]`,
@@ -2341,6 +2391,7 @@ export class Network {
             }
             classTarget[i] = bestClass;
             confidenceTarget[i] = bestConfidence;
+            if (neuronTarget) this.writeNeuronPoint(neuronTarget, i, len, toFloat32);
         }
     }
 
@@ -2349,15 +2400,11 @@ export class Network {
         outputTarget: Float32Array | Float64Array,
         neuronTarget: Float32Array | Float64Array,
     ): void {
-        const numLayers = this.weights.length;
         const gridLen = gridInputs.length;
-        const requiredNeuronValues = this.getTotalNeuronCount() * gridLen;
         if (outputTarget.length < gridLen) {
             throw new RangeError(`outputTarget must have length at least ${gridLen}`);
         }
-        if (neuronTarget.length < requiredNeuronValues) {
-            throw new RangeError(`neuronTarget must have length at least ${requiredNeuronValues}`);
-        }
+        this.assertNeuronCapacity(neuronTarget, gridLen);
         const outputTargetIsFloat32 = outputTarget instanceof Float32Array;
         const neuronTargetIsFloat32 = neuronTarget instanceof Float32Array;
 
@@ -2375,25 +2422,42 @@ export class Network {
             }
             outputTarget[i] = convertedOutput;
 
-            let neuronIdx = 0;
-            let neuronTargetIndex = i;
-            for (let l = 0; l < numLayers; l++) {
-                const layerOut = this.outputs[l];
-                for (let n = 0, len = layerOut.length; n < len; n++) {
-                    const value = layerOut[n];
-                    const converted = neuronTargetIsFloat32
-                        ? Math.fround(value)
-                        : value;
-                    if (!Number.isFinite(converted)) {
-                        throw new NonFiniteNumericalError(
-                            `predictionGrid.neurons[${neuronIdx}][${i}]`,
-                            converted,
-                        );
-                    }
-                    neuronTarget[neuronTargetIndex] = converted;
-                    neuronIdx++;
-                    neuronTargetIndex += gridLen;
+            this.writeNeuronPoint(neuronTarget, i, gridLen, neuronTargetIsFloat32);
+        }
+    }
+
+    private assertNeuronCapacity(target: Float32Array | Float64Array, gridLen: number): void {
+        const required = this.getTotalNeuronCount() * gridLen;
+        if (target.length < required) {
+            throw new RangeError(`neuronTarget must have length at least ${required}`);
+        }
+    }
+
+    /** Store the just-computed layer outputs in neuron-major order, without another forward pass. */
+    private writeNeuronPoint(
+        neuronTarget: Float32Array | Float64Array,
+        i: number,
+        gridLen: number,
+        neuronTargetIsFloat32: boolean,
+    ): void {
+        let neuronIdx = 0;
+        let neuronTargetIndex = i;
+        for (let l = 0; l < this.outputs.length; l++) {
+            const layerOut = this.outputs[l];
+            for (let n = 0, len = layerOut.length; n < len; n++) {
+                const value = layerOut[n];
+                const converted = neuronTargetIsFloat32
+                    ? Math.fround(value)
+                    : value;
+                if (!Number.isFinite(converted)) {
+                    throw new NonFiniteNumericalError(
+                        `predictionGrid.neurons[${neuronIdx}][${i}]`,
+                        converted,
+                    );
                 }
+                neuronTarget[neuronTargetIndex] = converted;
+                neuronIdx++;
+                neuronTargetIndex += gridLen;
             }
         }
     }

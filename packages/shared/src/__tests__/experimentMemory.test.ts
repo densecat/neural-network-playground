@@ -10,8 +10,10 @@ import {
     EXPERIMENT_MEMORY_MAX_TRENDS,
     EXPERIMENT_MEMORY_RECORD_KIND,
     compactEvenly,
+    compactSavedEvaluations,
     parseExperimentMemoryEnvelopeV2,
     prepareExperimentDocument,
+    prepareExperimentMemoryWriteV2,
     serializeExperimentMemoryEnvelopeV2,
     validateExperimentRunRecordV2,
 } from '../index.js';
@@ -174,6 +176,22 @@ describe('version-2 experiment memory contracts', () => {
             ),
         );
         expect(compactEvenly([0, 1, 2], 3)).toEqual([0, 1, 2]);
+    });
+
+    it('keeps recent full evaluations aligned across nearby saves without inventing or reordering results', () => {
+        const baseline = 55000;
+        for (let offset = 0; offset <= 4; offset++) {
+            // A rolling history retains its initial evaluation and newest observations.
+            const full = [0, ...Array.from({ length: 1023 }, (_, i) => baseline + (offset + i - 1022) * 50)];
+            const saved = compactSavedEvaluations(full);
+            expect(saved).toHaveLength(EXPERIMENT_MEMORY_MAX_EVALUATIONS);
+            expect(saved[0]).toBe(0);
+            expect(saved.slice(-8)).toEqual(full.slice(-8));
+            expect(saved).toContain(baseline);
+            expect(saved).toEqual(full.filter((step) => saved.includes(step)));
+            expect(Object.isFrozen(saved)).toBe(true);
+        }
+        expect(compactSavedEvaluations([0, 1, 1, 3])).toEqual([0, 1, 1, 3]);
     });
 
     it('accepts exactly 512 trends and 256 evaluations and rejects one over either cap', async () => {
@@ -542,6 +560,27 @@ describe('version-2 experiment memory contracts', () => {
         const rejected = await parseExperimentMemoryEnvelopeV2(over);
         expect(rejected.records).toEqual([]);
         expect(rejected.envelopeIssues[0]?.code).toBe('resource-limit');
+    });
+
+    it('reuses only immutable validation outputs and snapshots mutable siblings before hashing', async () => {
+        const original = await makeRecord({ title: 'A "quoted" title 🧠' });
+        const first = await validateExperimentRunRecordV2(original);
+        if (!first.ok) throw new Error('Expected a validated first record.');
+        const trusted = first.value;
+        const forged = Object.freeze({ ...trusted, recipeFingerprint: 'different' });
+        await expect(prepareExperimentMemoryWriteV2([forged])).resolves.toMatchObject({ ok: false });
+        await expect(prepareExperimentMemoryWriteV2([trusted, trusted])).resolves.toMatchObject({ ok: false });
+        const mutable = { ...original, id: IDS[2], title: 'original' };
+        const pending = prepareExperimentMemoryWriteV2([trusted, { ...original, id: IDS[1] }, mutable]);
+        mutable.title = 'late change';
+        const result = await pending;
+        if (!result.ok) throw new Error('Expected valid write.');
+        expect(result.value.records[0]).toBe(trusted);
+        expect(result.value.records[2].title).toBe('original');
+        expect(result.value.json).toBe(JSON.stringify({
+            kind: EXPERIMENT_MEMORY_ENVELOPE_KIND, schemaVersion: 2, records: result.value.records,
+        }));
+        expect((await parseExperimentMemoryEnvelopeV2(result.value.json)).records).toEqual(result.value.records);
     });
 
     it('preserves invalid whole-envelope bytes separately from rejected record siblings', async () => {

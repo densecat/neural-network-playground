@@ -53,6 +53,31 @@ describe('Session checkpoints', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Select previous live checkpoint' }));
         expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Step 400');
     });
+    it('requires a completed branch, not a previous checkpoint with the same step', async () => {
+        render(<CheckpointPanel training={hook()} />);
+        fireEvent.change(screen.getByRole('slider'), { target: { value: '0' } });
+        fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '400' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Branch from checkpoint' }));
+        await screen.findByText('Play to train through step 400.');
+        const endpoint = () => screen.queryByRole('button', { name: 'Select branch endpoint' });
+        expect(endpoint()).toBeNull();
+        const live: LiveTrainingSignal = {
+            model: { generationId: 1, revision: 402, step: 400, epoch: 0 },
+            dataset: { generatorVersion: 1, datasetKey: 'dataset', trainCount: 10, testCount: 10 },
+            objectiveKey: 'objective', dataLoss: .2,
+            basis: { kind: 'mini-batch-ema', alpha: .1, latestBatchSize: 2, throughStep: 400 },
+        };
+        act(() => useTrainingStore.setState({ latestLiveSignal: live }));
+        expect(endpoint()).toBeNull();
+        act(() => useTrainingStore.setState(({ checkpointTimeline }) => ({
+            checkpointTimeline: { ...checkpointTimeline, liveCheckpointId: 3,
+                checkpoints: [...checkpointTimeline.checkpoints, checkpoint(3, 400)] },
+        })));
+        fireEvent.click(endpoint()!);
+        expect(screen.getByRole('slider')).toHaveValue('2');
+        expect(screen.getByRole('button', { name: 'Select previous live checkpoint' })).toBeEnabled();
+    });
+
     it('offers restore and the limited guarantee for legacy checkpoints', () => {
         useTrainingStore.setState((state) => ({
             checkpointTimeline: {

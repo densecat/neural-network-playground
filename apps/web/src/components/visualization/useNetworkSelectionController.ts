@@ -7,6 +7,7 @@ import { deriveNetworkSelectionModel, isNetworkNode, type NetworkNodeRef, type N
 export interface NetworkSelectionController {
     readonly model: NetworkSelectionDisplayModel;
     readonly selectedNode: NetworkNodeRef | null;
+    readonly clearedByUser: boolean;
     readonly commands: { selectNode(node: NetworkNodeRef): void; clearSelection(): void };
 }
 
@@ -20,20 +21,22 @@ export function useNetworkSelectionState() {
     });
     const layers = useMemo(() => architecture ? architecture.split(':').map(Number) : [], [architecture]);
     const scope = `${generation ?? 'none'}|${architecture}`;
-    const [selection, setSelection] = useState<{ scope: string; node: NetworkNodeRef } | null>(null);
+    // A scoped null node is an explicit Clear/Escape, not a model invalidation.
+    const [selection, setSelection] = useState<{ scope: string; node: NetworkNodeRef | null } | null>(null);
+    const clearedByUser = selection?.scope === scope && selection.node === null;
     const selectedNode = selection?.scope === scope ? selection.node : null;
     useEffect(() => { setSelection(null); }, [scope]);
     const selectNode = useCallback((node: NetworkNodeRef) => {
         if (isNetworkNode(node, layers)) setSelection({ scope, node: { ...node } });
     }, [layers, scope]);
-    const clearSelection = useCallback(() => setSelection(null), []);
+    const clearSelection = useCallback(() => setSelection({ scope, node: null }), [scope]);
     const commands = useMemo(() => ({ selectNode, clearSelection }), [selectNode, clearSelection]);
-    return useMemo(() => ({ architecture, generation, selectedNode, commands }), [architecture, generation, selectedNode, commands]);
+    return useMemo(() => ({ architecture, generation, selectedNode, clearedByUser, commands }), [architecture, generation, selectedNode, clearedByUser, commands]);
 }
 
 export type NetworkSelectionState = ReturnType<typeof useNetworkSelectionState>;
 
-export function useNetworkSelectionModel({ architecture, generation, selectedNode, commands }: NetworkSelectionState, visible = true): NetworkSelectionController {
+export function useNetworkSelectionModel({ architecture, generation, selectedNode, clearedByUser, commands }: NetworkSelectionState, visible = true): NetworkSelectionController {
     const paramsVersion = useTrainingStore((s) => visible ? s.paramsVersion : 0);
     const gridsVersion = useTrainingStore((s) => visible ? s.neuronGridsVersion : 0);
     const model = useMemo(() => {
@@ -51,7 +54,7 @@ export function useNetworkSelectionModel({ architecture, generation, selectedNod
             neuronGridsProvenance: ownsGrids ? frame.neuronGridsProvenance : null,
         }, selectedNode);
     }, [architecture, generation, gridsVersion, paramsVersion, selectedNode, visible]);
-    return { model, selectedNode, commands };
+    return { model, selectedNode, clearedByUser, commands };
 }
 
 export function useNetworkSelectionController(): NetworkSelectionController {

@@ -34,10 +34,14 @@ function assertFinitePositiveAtMost(value: number, maximum: number, name: string
     }
 }
 
-function assertFiniteBuffer(values: ArrayLike<number>, name: string): void {
+function assertBufferShape(values: ArrayLike<number>, name: string): void {
     if (values == null || !Number.isInteger(values.length) || values.length < 0) {
         throw new RangeError(`${name} must be an array-like numeric buffer`);
     }
+}
+
+function assertFiniteBuffer(values: ArrayLike<number>, name: string): void {
+    assertBufferShape(values, name);
     for (let i = 0; i < values.length; i++) {
         assertFinite(values[i], `${name}[${i}]`);
     }
@@ -344,8 +348,16 @@ function createNormAccumulator(): NormAccumulator {
     return { scale: 0, scaledSumSquares: 1 };
 }
 
-function addToNorm(accumulator: NormAccumulator, value: number, name: string): void {
-    assertFinite(value, name);
+function addToNorm(
+    accumulator: NormAccumulator,
+    value: number,
+    name: string,
+    layer: number,
+    index: number,
+): void {
+    if (!Number.isFinite(value)) {
+        throw new NonFiniteNumericalError(`${name}[${layer}][${index}]`, value);
+    }
     const absoluteValue = Math.abs(value);
     if (absoluteValue === 0) return;
     if (accumulator.scale < absoluteValue) {
@@ -372,9 +384,9 @@ function addBuffersToNorm(
 ): void {
     for (let bufferIndex = 0; bufferIndex < buffers.length; bufferIndex++) {
         const buffer = buffers[bufferIndex];
-        assertFiniteBuffer(buffer, `${name}[${bufferIndex}]`);
+        assertBufferShape(buffer, `${name}[${bufferIndex}]`);
         for (let i = 0; i < buffer.length; i++) {
-            addToNorm(accumulator, buffer[i], `${name}[${bufferIndex}][${i}]`);
+            addToNorm(accumulator, buffer[i], name, bufferIndex, i);
         }
     }
 }
@@ -601,7 +613,7 @@ function addPenaltyGradientToBuffers(
             const penaltyGradient = penaltySpec.kind === 'l1'
                 ? (weights[layer][i] === 0 ? 0 : penaltySpec.coefficient * Math.sign(weights[layer][i]))
                 : penaltySpec.coefficient * weights[layer][i];
-            addToNorm(normAccumulator, penaltyGradient, `penaltyGradient[${layer}][${i}]`);
+            addToNorm(normAccumulator, penaltyGradient, 'penaltyGradient', layer, i);
             assertFinite(gradients[layer][i] + penaltyGradient, `combinedGradient[${layer}][${i}]`);
         }
     }

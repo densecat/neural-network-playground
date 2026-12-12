@@ -36,7 +36,7 @@ Do not assume a root-hosted application during release validation.
 
 ## Pre-merge release qualification
 
-The exact candidate SHA must have a green release-verification run with:
+`Release verification` is read-only. It runs on pushes to `codex/nn-forge-release-roadmap` or via `workflow_dispatch` on the selected ref. For another topic branch, dispatch on that branch and verify the resulting head SHA. It is a pre-merge policy, not the workflow that automatically triggers Pages. The exact candidate SHA must have a green release-verification run with:
 
 - source-evidence;
 - correctness;
@@ -47,15 +47,21 @@ The exact candidate SHA must have a green release-verification run with:
 
 Correctness includes helper tests, lint, typecheck, all package tests, build, JavaScript bundle limits, and tracked-source cleanliness.
 
+The browser matrix qualifies the normal preview, non-isolated project fixture, and recovery separately. The dedicated injection check and the restored normal check must each execute and pass in Chromium **and** WebKit. Ordinary smoke retains the expected skip of the injected test. See [command receipts](maintenance/README.md#command-receipts) for report binding and a local reproduction.
+
 ### Performance semantics
 
 Local `pnpm test:perf` retains the historical development-machine absolute engine constants. Those constants are not rewritten during deployment/release qualification.
 
 The release workflow restores the documented same-machine regression contract by running the exact intake baseline and candidate five times each on one Apple Silicon runner. Candidate engine medians must remain within +20% of baseline medians, while forced paired evaluation and save capture remain fixed <=250/500 ms budgets.
 
+The five pairs alternate baseline-first and candidate-first. Each run must report one engine outcome consistent with its exit code and a successful web outcome. Candidates emit grid, Adam, and SGD correctness receipts **after assertions and before printing metrics**. The pinned historical baseline predates those receipts. For either revision, a nonzero run is usable only when exit 1 is fully accounted for by recognized engine timing assertions against the printed local limits. Missing outcomes, unknown failures or disagreements invalidate the evidence.
+
 A slow host that causes both individual revisions to miss the frozen development-machine constants is not by itself a release regression. Conversely, the release still fails if the paired comparator exceeds +20% or either worker budget is exceeded.
 
 ## Build provenance
+
+The source artifact includes `source-sha.txt`, `source-tree.txt`, `source.tar.gz` and `source.sha256`. Run `sha256sum -c source.sha256` inside the extracted artifact directory. The manifest uses a relative path; on macOS use `shasum -a 256 -c source.sha256`. Compare the recorded commit/tree with the intended revision separately.
 
 The release-verification correctness job records:
 
@@ -84,7 +90,7 @@ Live verification should confirm:
 
 ## Deployment workflow behavior
 
-The existing deployment workflow waits for successful CI on `main` (or an explicit dispatch), checks out the tested revision, builds, configures Pages, uploads a Pages artifact, and invokes `actions/deploy-pages`.
+For automatic releases, `deploy.yml` requires a successful **push** run of `CI` on `main` and an exact match between its head SHA and the deployment event SHA. It checks out that SHA, rebuilds with the frozen lockfile, uploads the Pages artifact and invokes `actions/deploy-pages`. Manual dispatch instead uses its explicitly selected ref. Neither route configures the repository's Pages settings or reuses the separate qualification build.
 
 If `actions/deploy-pages` reports a repository/settings `Not Found` or asks to enable Pages, treat that as a Pages configuration blocker. Do not claim the application itself failed deployment routing and do not change application code solely to hide a repository-settings failure.
 
@@ -122,7 +128,7 @@ If the live environment exposes a hosting-specific failure, reproduce it with th
 
 For this repository, the conventional GitHub Pages project URL is expected to resemble:
 
-`https://densedevkev.github.io/neural-network-playground/`
+`https://densecat.github.io/neural-network-playground/`
 
 This is only an expectation. The authoritative URL is the `page_url` from a successful deployment job.
 
