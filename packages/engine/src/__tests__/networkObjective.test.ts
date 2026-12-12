@@ -362,6 +362,22 @@ describe('Network V2 objective-gradient updates', () => {
         expect(network.createCheckpoint().vWeights[0][0]).toBeCloseTo(0.001, 12);
     });
 
+    it('does not reject finite Adam values when their diagnostic sum overflows', () => {
+        const network = makeNetwork();
+        network.setWeight(0, 0, 0, 1e308);
+        network.applyGradients({
+            learningRate: 0.1, batchSize: 1, lossType: 'mse', optimizer: 'adam',
+            momentum: 0, regularization: 'l2', regularizationRate: 1e-154, gradientClip: null,
+        }, 1);
+
+        const weight = network.getWeight(0, 0, 0);
+        const variance = network.createCheckpoint().vWeights[0][0] / (1 - 0.999);
+        expect(weight).toBe(1e308);
+        expect(Number.isFinite(variance)).toBe(true);
+        expect(weight + variance).toBe(Infinity);
+        expect(network.getStep()).toBe(1);
+    });
+
     it('preserves the legacy adapter while adding its L2 gradient exactly once', () => {
         const network = makeNetwork();
         network.setWeight(0, 0, 0, 10);

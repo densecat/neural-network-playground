@@ -1666,13 +1666,36 @@ export class Network {
                 const layer = next[l];
                 const values = parameters[l];
                 const grads = gradients[l];
+                const nextParameters = layer.parameters;
+                const nextM = layer.firstMoments;
+                const nextV = layer.secondMoments;
+                // Use zeroed scratch moments for the first step after switching
+                // optimizers. Each slot is read before its draft is written.
+                if (!previousM) nextM.fill(0);
+                if (!previousV) nextV.fill(0);
+                const previousFirst = previousM ?? nextM;
+                const previousSecond = previousV ?? nextV;
+                let exceptional = 0;
                 for (let i = 0; i < values.length; i++) {
                     const g = grads[i] * gradientScale;
-                    const m = beta1 * (previousM?.[i] ?? 0) + oneMinusB1 * g;
-                    const v = beta2 * (previousV?.[i] ?? 0) + oneMinusB2 * g * g;
-                    layer.parameters[i] = checkedAdamParameter(values[i], m, v, b1c, b2c, lr, eps);
-                    layer.firstMoments[i] = m;
-                    layer.secondMoments[i] = v;
+                    const m = beta1 * previousFirst[i] + oneMinusB1 * g;
+                    const v = beta2 * previousSecond[i] + oneMinusB2 * g * g;
+                    const mHat = m / b1c;
+                    const vHat = v / b2c;
+                    const parameter = values[i] - lr * mHat / (Math.sqrt(vHat) + eps);
+                    nextParameters[i] = parameter;
+                    nextM[i] = m;
+                    nextV[i] = v;
+                    // Any nonfinite intermediate poisons the 0-product with
+                    // NaN. No ordinary slot needs a separate diagnostic.
+                    exceptional += (mHat + vHat + parameter) * 0;
+                }
+                if (exceptional !== 0) {
+                    // A sum of individually finite values can overflow; run
+                    // the precise existing checks rather than rejecting it.
+                    for (let i = 0; i < values.length; i++) {
+                        checkedAdamParameter(values[i], nextM[i], nextV[i], b1c, b2c, lr, eps);
+                    }
                 }
             }
         }
@@ -1680,12 +1703,29 @@ export class Network {
         this.prepareOptimizer('adam');
         this.ensureAdamState();
         for (let l = 0; l < this.weights.length; l++) {
-            this.weights[l].set(draft.weights[l].parameters);
-            this.mWeights[l].set(draft.weights[l].firstMoments);
-            this.vWeights[l].set(draft.weights[l].secondMoments);
-            this.biases[l].set(draft.biases[l].parameters);
-            this.mBiases[l].set(draft.biases[l].firstMoments);
-            this.vBiases[l].set(draft.biases[l].secondMoments);
+            // These arrays are private; getters and checkpoints copy them.
+            // Reuse the old live buffers as the next draft instead of copying
+            // every validated parameter and moment back a second time.
+            const w = draft.weights[l];
+            const b = draft.biases[l];
+            const oldWeights = this.weights[l];
+            const oldFirstWeights = this.mWeights[l];
+            const oldSecondWeights = this.vWeights[l];
+            const oldBiases = this.biases[l];
+            const oldFirstBiases = this.mBiases[l];
+            const oldSecondBiases = this.vBiases[l];
+            this.weights[l] = w.parameters;
+            this.mWeights[l] = w.firstMoments;
+            this.vWeights[l] = w.secondMoments;
+            this.biases[l] = b.parameters;
+            this.mBiases[l] = b.firstMoments;
+            this.vBiases[l] = b.secondMoments;
+            w.parameters = oldWeights;
+            w.firstMoments = oldFirstWeights;
+            w.secondMoments = oldSecondWeights;
+            b.parameters = oldBiases;
+            b.firstMoments = oldFirstBiases;
+            b.secondMoments = oldSecondBiases;
         }
     }
 
