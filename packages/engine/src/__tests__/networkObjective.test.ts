@@ -546,6 +546,74 @@ describe('Network V2 objective-gradient updates', () => {
     });
 });
 
+describe('legacy plain SGD zero-gradient updates', () => {
+    const training: TrainingConfig = {
+        learningRate: 0.5, batchSize: 1, lossType: 'mse', optimizer: 'sgd',
+        momentum: 0.9, regularization: 'none', regularizationRate: 0, gradientClip: null,
+    };
+
+    it.each(['adam', 'sgdMomentum', 'sgd'] as const)('clears evidence and advances after %s', optimizer => {
+        const net = makeNetwork();
+        net.trainBatch([[1]], [[1]], { ...training, optimizer });
+        const before = net.createCheckpoint();
+        expect(snapshotNorm(net.getRecentGradientSnapshot())).toBeGreaterThan(0);
+
+        net.applyGradients(training, 32);
+        expect(net.createCheckpoint()).toEqual({
+            ...before, currentStep: 2, optimizerStep: optimizer === 'sgd' ? 2 : 1,
+            activeOptimizer: 'sgd', hasMomentumState: false, hasAdamState: false,
+            mWeights: [], mBiases: [], vWeights: [], vBiases: [],
+        });
+        expect(net.getRevision()).toBe(2);
+        expect(net.getRecentGradientSnapshot()).toEqual({
+            revision: 2, weightGradients: [[[0]]], biasGradients: [[0]],
+        });
+    });
+
+    it('rejects an overflowing normalization reciprocal even with empty accumulators', () => {
+        const net = makeNetwork();
+        net.trainBatch([[1]], [[1]], { ...training, optimizer: 'adam' });
+        const before = net.createCheckpoint();
+        const recent = net.getRecentGradientSnapshot();
+        expect(() => net.applyGradients(training, Number.MIN_VALUE)).toThrow(
+            expect.objectContaining({ path: 'weightGradients[0][0]', value: Number.NaN }),
+        );
+        expect(net.createCheckpoint()).toEqual(before);
+        expect(net.getRecentGradientSnapshot()).toEqual(recent);
+        expect(net.getRevision()).toBe(recent.revision);
+    });
+
+    it('preserves signed zeros when every gradient underflows during normalization', () => {
+        const net = makeNetwork({ inputSize: 2 });
+        net.setWeight(0, 0, 0, -0);
+        net.forward([1, -1]);
+        net.backward([Number.MIN_VALUE], 'mse');
+        net.applyGradients(training, 8);
+
+        expect(net.getWeight(0, 0, 0)).toBe(-0);
+        expect(net.getWeightGrads()[0][0][0]).toBe(-0);
+        expect(net.getWeightGrads()[0][0][1]).toBe(0);
+        expect(net.getBiasGrads()[0][0]).toBe(-0);
+        expect(net.getRecentGradientSnapshot()).toEqual({
+            revision: 2, weightGradients: [[[0, 0]]], biasGradients: [[0]],
+        });
+    });
+
+    it('does not skip a lone final weight or bias gradient', () => {
+        const net = makeNetwork({ hiddenLayers: [2] });
+        net.setWeight(0, 1, 0, 2);
+        // Opposite output deltas cancel the bias, not the last weight.
+        net.trainBatch([[1], [-1]], [[1], [-1]], training);
+        expect(net.getWeight(1, 0, 1)).toBe(2);
+        expect(net.getRecentGradientSnapshot().weightGradients[1][0]).toEqual([0, -4]);
+
+        const biasOnly = makeNetwork({ hiddenLayers: [2] });
+        biasOnly.trainBatch([[1]], [[1]], training);
+        expect(biasOnly.getBias(1, 0)).toBe(1);
+        expect(biasOnly.getRecentGradientSnapshot().biasGradients).toEqual([[0, 0], [-2]]);
+    });
+});
+
 describe('Network V2 objective evidence', () => {
     it('uses the same true-MSE data loss for training, evaluation, and prediction trace', () => {
         const network = makeNetwork();

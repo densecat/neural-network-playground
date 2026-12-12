@@ -449,6 +449,13 @@ function assertTrainingHyperparams(training: TrainingConfig): void {
     }
 }
 
+function isZeroGradientLayer(gradients: Float64Array): boolean {
+    for (let i = 0; i < gradients.length; i++) {
+        if (gradients[i] !== 0) return false;
+    }
+    return true;
+}
+
 interface GradientNormAccumulator {
     sumSquares: number;
     scale: number;
@@ -1397,6 +1404,14 @@ export class Network {
         let hasNonZeroGradient = false;
 
         if (regularization === 'none') {
+            // Normalizing zeros by a finite positive reciprocal preserves their
+            // signs. Check the smaller bias buffers first so nonzero batches
+            // quickly fall through to the full normalization and diagnostics.
+            if (
+                training.optimizer === 'sgd' && totalNorm === null && Number.isFinite(inverseCount)
+                && this.biasGrads.every(isZeroGradientLayer)
+                && this.weightGrads.every(isZeroGradientLayer)
+            ) return 0;
             for (let layer = 0; layer < this.weightGrads.length; layer++) {
                 const gradients = this.weightGrads[layer];
                 for (let index = 0; index < gradients.length; index++) {
