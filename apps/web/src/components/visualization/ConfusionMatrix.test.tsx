@@ -133,6 +133,19 @@ describe('ConfusionMatrix paired evaluation provenance', () => {
         expect(container.querySelector('.cm-note')?.parentElement).toHaveClass('confusion-matrix');
     });
 
+    it.each([
+        ['binary', 'xor-hidden', { tn: 40, fp: 10, fn: 5, tp: 35 }],
+        ['three-class', 'three-class-clusters', { classCount: 3, classLabels: [0, 1, 2], counts: [25, 3, 2, 2, 27, 1, 1, 1, 28] }],
+    ] as const)('states that the %s matrix counts the full test split', (_task, id, confusionMatrix) => {
+        usePlaygroundStore.setState({ access: { status: 'ready', prepared: prepared(id) } });
+        const pair = binaryPair(basePair);
+        useTrainingStore.setState({
+            latestEvaluation: { ...pair, test: { ...pair.test, values: { ...pair.test.values, confusionMatrix } } } as PairedEvaluation,
+        });
+        render(<ConfusionMatrix />);
+        expect(screen.getByText('Matrix: full test split, whether or not the map shows test points.')).toBeInTheDocument();
+    });
+
     it('does not render for regression recipes', () => {
         const regression = prepared('regression-plane');
         usePlaygroundStore.setState({
