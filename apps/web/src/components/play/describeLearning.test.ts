@@ -30,4 +30,13 @@ describe('describeLearning', () => {
         expect(run(1)).toBe('Getting warmer.');
         expect(run(0.05)).toBe('Got it.');
     });
+
+    it('keeps judging number guessing from the start after the rolling history drops it', () => {
+        const recent = [at(5000, undefined, 0.05), at(9000, undefined, 0.05)];
+        expect(describeLearning(recent, null, at(0, undefined, 2))).toBe('Got it.');
+    });
+
+    it('does not judge number guessing against a restored checkpoint', () => {
+        expect(describeLearning([at(500, undefined, 0.05), at(600, undefined, 0.05)], null)).toBe('Carrying on from a saved point.');
+    });
 });

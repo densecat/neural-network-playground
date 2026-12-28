@@ -18,11 +18,20 @@ export const DATASET_QUESTIONS: Readonly<Record<DatasetId, string>> = {
 const STUCK_AFTER_STEPS = 3_000;
 const STUCK_WINDOW_STEPS = 2_000;
 
-/** One plain sentence about how learning is going, from full evaluations only. */
-export function describeLearning(evaluations: readonly EvaluationPoint[], classCount: number | null): string {
+/**
+ * One plain sentence about how learning is going, from full evaluations only.
+ * `evaluations` is a rolling window, so the first evaluation comes separately.
+ */
+export function describeLearning(
+    evaluations: readonly EvaluationPoint[],
+    classCount: number | null,
+    first: EvaluationPoint | undefined = evaluations[0],
+): string {
     const latest = evaluations.at(-1);
     if (!latest || latest.model.step === 0) return 'It has not tried yet. Press play.';
-    const firstLoss = evaluations[0].test.values.dataLoss;
+    // Loss only means something against the untrained start, which a restored checkpoint does not carry.
+    if (classCount === null && first?.model.step !== 0) return 'Carrying on from a saved point.';
+    const firstLoss = first?.test.values.dataLoss ?? 0;
     // 0 is no better than guessing and 1 is perfect, for accuracy and for loss alike.
     const score = (point: EvaluationPoint) => classCount === null
         ? firstLoss > 0 ? 1 - point.test.values.dataLoss / firstLoss : 0

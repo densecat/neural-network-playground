@@ -8,5 +8,6 @@ export function LearningStatus() {
     useTrainingStore((state) => state.evaluationHistoryVersion);
     const kind = usePlaygroundStore((state) => state.access.status === 'ready' ? state.access.prepared.document.recipe.task.kind : null);
     const classes = kind === 'regression' ? null : kind === 'multiclass-classification' ? 3 : 2;
-    return <p className="atelier-learning-status">{describeLearning(metricHistoryBuffer.read().evaluationHistory, classes)}</p>;
+    const { evaluationHistory, firstEvaluation } = metricHistoryBuffer.read();
+    return <p className="atelier-learning-status">{describeLearning(evaluationHistory, classes, firstEvaluation)}</p>;
 }

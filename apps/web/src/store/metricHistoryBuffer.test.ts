@@ -102,6 +102,7 @@ describe('MetricHistoryBuffer', () => {
         const snapshot = buffer.read();
         expect(snapshot.trendHistory.map(({ model }) => model.step)).toEqual([2, 3]);
         expect(snapshot.evaluationHistory.map(({ evaluationId }) => evaluationId)).toEqual([2, 3]);
+        expect(snapshot.firstEvaluation?.evaluationId).toBe(1);
         expect(snapshot.trendVersion).toBe(3);
         expect(snapshot.evaluationVersion).toBe(3);
         expect(buffer.getRetainedEvaluationFingerprintCountForTests()).toBe(2);
@@ -190,6 +191,7 @@ describe('MetricHistoryBuffer', () => {
         expect(buffer.read()).toEqual({
             trendHistory: [],
             evaluationHistory: [],
+            firstEvaluation: undefined,
             trendVersion: 2,
             evaluationVersion: 2,
         });
