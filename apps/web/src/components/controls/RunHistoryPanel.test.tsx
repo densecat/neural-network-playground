@@ -306,7 +306,7 @@ describe('RunHistoryPanel V2 evidence memory', () => {
 
         await waitFor(() => expect(workerApi.captureRunArtifact).toHaveBeenCalledTimes(1));
         expect(workerApi.captureRunArtifact.mock.calls[0][0]).not.toHaveProperty('title');
-        expect(await screen.findByRole('article', { name: 'Circle · 2-4-4-1 · step 4' }))
+        expect(await screen.findByRole('article', { name: 'Circle · 2-4-4-1 · SGD · step 4' }))
             .toBeInTheDocument();
     });
 
