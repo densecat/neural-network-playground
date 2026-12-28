@@ -316,6 +316,137 @@ describe('NetworkGraphCanvas', () => {
     });
 });
 
+describe('NetworkGraphCanvas fit and refit', () => {
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    const originalResizeObserver = window.ResizeObserver;
+    let resize: (width: number, height: number) => void = () => {};
+
+    beforeEach(() => {
+        resetFrameBuffer();
+        useLayoutStore.setState({ activeLessonId: null, activeLessonStepIndex: null });
+        installPreparedForTest(BASE_PREPARED);
+        setHidden([4, 4]);
+        HTMLCanvasElement.prototype.getContext = vi.fn(
+            () => createMockContext() as unknown as CanvasRenderingContext2D,
+        ) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+        let frames: FrameRequestCallback[] = [];
+        vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+        class ResizeObserverMock {
+            constructor(callback: ResizeObserverCallback) {
+                resize = (width, height) => act(() => {
+                    callback([{ contentRect: { width, height } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+                    const due = frames;
+                    frames = [];
+                    due.forEach((frame) => frame(0));
+                });
+            }
+            observe() {}
+            disconnect() {}
+        }
+        Object.defineProperty(window, 'ResizeObserver', { configurable: true, value: ResizeObserverMock });
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        HTMLCanvasElement.prototype.getContext = originalGetContext;
+        Object.defineProperty(window, 'ResizeObserver', { configurable: true, value: originalResizeObserver });
+    });
+
+    function setHidden(hiddenLayers: number[]) {
+        updateCompiledForTest((compiled) => ({ ...compiled, network: { ...compiled.network, hiddenLayers } }));
+    }
+    const zoomText = (root: HTMLElement) => root.querySelector('.network-graph-controls__zoom')!.textContent;
+    const nodeLeft = (root: HTMLElement, key: string) => {
+        const style = root.querySelector<HTMLElement>(`[data-neuron-key="${key}"]`)!.style;
+        return Number.parseFloat(style.left) + Number.parseFloat(style.width) / 2;
+    };
+    const plotMin = (root: HTMLElement) => root.querySelector<HTMLElement>('.network-graph-container')!
+        .style.getPropertyValue('--graph-plot-min');
+
+    it('refits an untouched view when the plot is resized', () => {
+        const { container } = render(<NetworkGraphCanvas />);
+        resize(800, 400);
+        const wide = nodeLeft(container, '3:0');
+        resize(358, 288);
+        expect(nodeLeft(container, '3:0')).toBeLessThanOrEqual(358);
+        resize(800, 400);
+        expect(nodeLeft(container, '3:0')).toBe(wide);
+    });
+
+    it('keeps a manual zoom across resizes until Fit is used', () => {
+        const { container } = render(<NetworkGraphCanvas />);
+        resize(800, 400);
+        fireEvent.click(screen.getByRole('button', { name: 'Zoom in graph' }));
+        expect(zoomText(container)).toBe('125%');
+        resize(358, 288);
+        expect(zoomText(container)).toBe('125%');
+        fireEvent.click(screen.getByRole('button', { name: 'Fit graph to view' }));
+        expect(zoomText(container)).not.toBe('125%');
+        const fitted = nodeLeft(container, '0:0');
+        resize(800, 400);
+        expect(nodeLeft(container, '0:0')).not.toBe(fitted);
+    });
+
+    it('keeps refitting, and leaves the wheel to the page, when zoom is already at its limit', () => {
+        setHidden([8, 8, 8, 8, 8, 8]);
+        const { container } = render(<NetworkGraphCanvas />);
+        resize(358, 544);
+        expect(zoomText(container)).toBe('80%');
+        fireEvent.click(screen.getByRole('button', { name: 'Zoom out graph' }));
+        const surface = container.querySelector('.network-graph-plot > canvas')!;
+        // fireEvent returns false when the handler prevented the default scroll.
+        expect(fireEvent.wheel(surface, { deltaY: 100 })).toBe(true);
+        resize(1600, 800);
+        expect(zoomText(container)).toBe('100%');
+        expect(fireEvent.wheel(surface, { deltaY: 100 })).toBe(false);
+    });
+
+    it('keeps a manual pan across resizes', () => {
+        const { container } = render(<NetworkGraphCanvas />);
+        resize(800, 400);
+        const canvas = container.querySelector('canvas')!;
+        const pointer = (type: string, clientX: number) => fireEvent(canvas, Object.assign(
+            new MouseEvent(type, { bubbles: true, clientX, clientY: 5, button: 0 }), { pointerId: 1 }));
+        const before = nodeLeft(container, '0:0');
+        pointer('pointerdown', 5);
+        pointer('pointermove', 45);
+        pointer('pointerup', 45);
+        expect(nodeLeft(container, '0:0')).toBe(before + 40);
+        resize(801, 400);
+        expect(nodeLeft(container, '0:0')).toBe(before + 40);
+    });
+
+    it('refits after a topology change even when the view was adjusted', () => {
+        const { container } = render(<NetworkGraphCanvas />);
+        resize(800, 400);
+        fireEvent.click(screen.getByRole('button', { name: 'Zoom in graph' }));
+        act(() => setHidden([4]));
+        expect(zoomText(container)).toBe('100%');
+    });
+
+    it('derives the minimum plot height from the largest layer only', () => {
+        const { container } = render(<NetworkGraphCanvas />);
+        const small = Number.parseFloat(plotMin(container));
+        act(() => setHidden([16, 4]));
+        const large = plotMin(container);
+        expect(Number.parseFloat(large)).toBeGreaterThanOrEqual(15 * 64 + 56);
+        expect(small).toBeLessThan(336);
+        resize(358, 288);
+        expect(plotMin(container)).toBe(large);
+    });
+
+    it('opens a network too wide for the plot at the input layer and says more can be reached', () => {
+        setHidden([4, 4, 4, 4, 4, 4]);
+        const { container } = render(<NetworkGraphCanvas />);
+        resize(358, 320);
+        expect(nodeLeft(container, '0:0')).toBeGreaterThanOrEqual(22);
+        expect(nodeLeft(container, '0:0')).toBeLessThan(60);
+        expect(container.querySelector('.network-graph-more')).toHaveTextContent('More layers');
+        resize(1200, 400);
+        expect(container.querySelector('.network-graph-more')).toBeNull();
+    });
+});
+
 describe('network topology helpers', () => {
     it('formats architecture stories and capacity labels', () => {
         expect(formatArchitectureStory(['x', 'y'], [])).toBe('x, y -> 1 output (linear)');

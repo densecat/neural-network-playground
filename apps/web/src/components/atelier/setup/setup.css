@@ -1,4 +1,4 @@
-.atelier-setup-tabs{display:flex;gap:24px;border-bottom:1px solid var(--border-color,#D7D7D2);margin-bottom:24px}.atelier-setup-tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:14px 0;color:inherit;font:inherit}.atelier-setup-tabs button[aria-current]{border-bottom-color:var(--accent,#D64C28)}.atelier-setup-fields{border:0;padding:0;margin:0;min-width:0}.atelier-setup-columns{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:36px}.atelier-setup .atelier-section{padding:0 0 24px;margin-bottom:24px;border-bottom:1px solid var(--border-color,#D7D7D2)}.atelier-setup .atelier-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.atelier-setup .atelier-field{display:flex;flex-direction:column;gap:8px;font-size:14px}.atelier-setup input,.atelier-setup select{box-sizing:border-box;min-width:0;width:100%;padding:10px;border:1px solid var(--border-color,#D7D7D2);background:var(--bg-control,transparent);color:inherit;font:inherit;border-radius:3px}.atelier-datasets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.atelier-datasets button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px;border:1px solid var(--border-color,#D7D7D2);background:none;color:inherit}.atelier-datasets button[aria-pressed=true]{outline:2px solid var(--accent,#D64C28)}.atelier-datasets canvas{max-width:100%;height:auto}.atelier-selected-preview canvas{width:100%;height:auto;image-rendering:auto}.atelier-selected-preview{max-width:310px;margin:16px auto 24px}.atelier-network-draft{display:flex;align-items:center;gap:32px;justify-content:safe center;overflow:auto;padding:20px 0 28px}.atelier-network-draft>section{min-width:176px;max-width:200px}.atelier-neuron-symbols{display:grid;grid-template-columns:repeat(3,44px);gap:8px;margin:16px 0}.atelier-neuron-symbols span{width:44px;height:44px;border:1px solid var(--border-color);background:var(--bg-secondary);display:grid;place-items:center;font:14px var(--font-mono);color:var(--text-secondary)}.atelier-feature-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.atelier-feature-choices label{display:flex;gap:6px;align-items:center;border:1px solid var(--border-color);padding:8px;font-size:14px;cursor:pointer;border-radius:3px}.atelier-feature-choices input{width:18px;height:18px;accent-color:var(--action-bg);flex-shrink:0}.atelier-setup-footer{display:flex;gap:16px;align-items:center;padding:20px 0;border-top:1px solid var(--border-color,#D7D7D2)}.atelier-setup-footer p{flex:1}.atelier-setup button:disabled{opacity:.45;cursor:not-allowed}.atelier-setup-errors{color:var(--accent,#D64C28)}
+.atelier-setup-tabs{display:flex;gap:24px;border-bottom:1px solid var(--border-color,#D7D7D2);margin-bottom:24px}.atelier-setup-tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:14px 0;color:inherit;font:inherit}.atelier-setup-tabs button[aria-current]{border-bottom-color:var(--accent,#D64C28)}.atelier-setup-fields{border:0;padding:0;margin:0;min-width:0}.atelier-setup-columns{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:36px}.atelier-setup .atelier-section{padding:0 0 24px;margin-bottom:24px;border-bottom:1px solid var(--border-color,#D7D7D2)}.atelier-setup .atelier-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.atelier-setup .atelier-field{display:flex;flex-direction:column;gap:8px;font-size:14px}.atelier-setup input,.atelier-setup select{box-sizing:border-box;min-width:0;width:100%;padding:10px;border:1px solid var(--border-color,#D7D7D2);background:var(--bg-control,transparent);color:inherit;font:inherit;border-radius:3px}.atelier-datasets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.atelier-datasets button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px;border:1px solid var(--border-color,#D7D7D2);background:none;color:inherit}.atelier-datasets button[aria-pressed=true]{outline:2px solid var(--accent,#D64C28)}.atelier-datasets canvas{max-width:100%;height:auto}.atelier-selected-preview canvas{width:100%;height:auto;image-rendering:auto}.atelier-selected-preview{max-width:310px;margin:16px auto 24px}.atelier-network-draft{display:flex;align-items:center;gap:32px;justify-content:safe center;overflow:auto;padding:20px 0 28px}.atelier-network-draft>section{min-width:176px;max-width:200px}.atelier-neuron-symbols{display:grid;grid-template-columns:repeat(3,44px);gap:8px;margin:16px 0}.atelier-neuron-symbols span{width:44px;height:44px;border:1px solid var(--border-color);background:var(--bg-secondary);display:grid;place-items:center;font:14px var(--font-mono);color:var(--text-secondary)}.atelier-feature-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.atelier-feature-choices label{display:flex;gap:6px;align-items:center;border:1px solid var(--border-color);padding:8px;font-size:14px;cursor:pointer;border-radius:3px}.atelier-feature-choices input{width:18px;height:18px;accent-color:var(--action-bg);flex-shrink:0}.atelier-setup-footer{display:flex;gap:16px;align-items:center;padding:20px 0;border-top:1px solid var(--border-color,#D7D7D2)}.atelier-setup-summary{flex:1;min-width:0}.atelier-setup-unapplied{display:block;min-height:20px;font-size:14px;line-height:20px;font-weight:600}.atelier-setup button:disabled{opacity:.45;cursor:not-allowed}.atelier-setup-errors{color:var(--accent,#D64C28)}
 
 .atelier-sample-presets{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
 .atelier-recipe-presets{margin-bottom:24px;border-bottom:1px solid var(--border-color,#D7D7D2);padding-bottom:16px}
@@ -22,7 +22,53 @@
 @container setup (max-width:850px) {
     .atelier-setup-columns {grid-template-columns:minmax(0,1fr)}
     .atelier-setup-footer {flex-wrap:wrap}
-    .atelier-setup-footer p {flex-basis:100%}
+    .atelier-setup-summary {flex-basis:100%}
 }
 
 .atelier-neuron-stepper{display:flex;align-items:end;gap:4px;margin-bottom:8px}.atelier-neuron-stepper .atelier-field{flex:1;min-width:0}.atelier-neuron-stepper button{flex-shrink:0}.atelier-neuron-stepper input{text-align:center}
+
+/* The extra ancestor keeps the footer paragraph above `.atelier .atelier-setup p`, whatever the sheet order. */
+.atelier .atelier-setup-footer {position:static;flex-shrink:0;background:var(--bg-primary);padding:12px 0 max(12px,env(safe-area-inset-bottom));margin-top:0}
+.atelier .atelier-setup .atelier-setup-footer p {margin:0}
+@container atelier (max-width:759px) {
+    .atelier .atelier-setup-footer {gap:8px}
+    .atelier-setup-footer button {flex:1}
+    .atelier-setup-footer p {font-size:12px!important}
+}
+
+/* Desktop: a dense pattern grid, with the preview beside the main fields. The ancestors in these
+   selectors outrank the Setup rules in styles/atelier.css, whatever the sheet order. */
+@container atelier (min-width:760px) {
+    .atelier .atelier-setup .atelier-datasets {grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:10px}
+    .atelier .atelier-setup .atelier-datasets button {min-width:0;padding:6px;gap:6px;font-size:14px}
+    .atelier .atelier-setup .atelier-section:has(>.atelier-datasets)+.atelier-section {display:grid;grid-template-columns:220px minmax(0,1fr);column-gap:18px;align-content:start}
+    .atelier .atelier-setup .atelier-section:has(>.atelier-datasets)+.atelier-section>:not(.atelier-selected-preview,.atelier-selected-preview~.atelier-form-grid) {grid-column:1/-1}
+    .atelier .atelier-setup .atelier-section:has(>.atelier-datasets)+.atelier-section>button {justify-self:start}
+    .atelier .atelier-setup .atelier-section>.atelier-selected-preview {grid-column:1;width:100%;margin:0 0 20px;align-self:start}
+    .atelier .atelier-setup .atelier-section>.atelier-selected-preview~.atelier-form-grid {grid-column:2;align-content:start;margin-bottom:20px}
+    .atelier .atelier-setup .atelier-sample-presets {display:grid;grid-template-columns:repeat(auto-fit,minmax(48px,1fr));gap:4px}
+    .atelier .atelier-setup .atelier-sample-presets button {padding:8px 2px}
+}
+@container setup (min-width:1100px) {
+    .atelier-setup-columns:has(.atelier-datasets) {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container setup (max-width:1099px) {
+    .atelier-setup-columns:has(.atelier-datasets) {grid-template-columns:minmax(0,1fr)}
+}
+
+/* Sticky only with room to spare. data-short-viewport also accounts for document zoom and the
+   on-screen keyboard, which the height media query cannot see. */
+@media (min-height:601px) {
+    @container atelier (min-width:760px) {
+        .atelier:not([data-short-viewport]) .atelier-setup .atelier-setup-footer {position:sticky;bottom:0;z-index:5}
+        /* Scrolling a focused control into view must clear the bar. */
+        .atelier:not([data-short-viewport]) .atelier-setup>:not(footer) :is(input,select,button,summary,h2,[tabindex]) {scroll-margin-bottom:96px}
+    }
+    /* The bar wraps onto two rows here and is taller. */
+    @container atelier (min-width:760px) and (max-width:899px) {
+        .atelier:not([data-short-viewport]) .atelier-setup>:not(footer) :is(input,select,button,summary,h2,[tabindex]) {scroll-margin-bottom:160px}
+    }
+}
+@media (forced-colors:active) {
+    .atelier .atelier-setup .atelier-setup-footer {background:Canvas;border-top:1px solid CanvasText}
+}

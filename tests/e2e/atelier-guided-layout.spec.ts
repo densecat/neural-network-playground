@@ -8,7 +8,6 @@ for (const width of [1440, 1280, 390]) {
         await ready(page);
         await page.getByRole('button', { name: 'Lessons', exact: true }).click();
         if (width < 900) {
-            await page.getByRole('button', { name: 'Expand guided lesson drawer' }).click();
             await page.getByRole('combobox', { name: 'Guided lesson', exact: true }).selectOption({ label: 'Circle With One Hidden Layer' });
         } else await page.locator('.lesson-list').getByRole('button', { name: /Circle With One Hidden Layer/ }).click();
         await page.getByRole('button', { name: 'Start lesson and reset', exact: true }).click();
@@ -27,7 +26,8 @@ for (const width of [1440, 1280, 390]) {
                 if (width >= 1200) {
                     expect(Math.abs(lessonBox!.y - workspaceBox!.y)).toBeLessThanOrEqual(1);
                     expect(lessonBox!.x).toBeGreaterThan(workspaceBox!.x + workspaceBox!.width);
-                } else expect(lessonBox!.y).toBeGreaterThanOrEqual(workspaceBox!.y + workspaceBox!.height);
+                } else if (width > 900) expect(lessonBox!.y).toBeGreaterThanOrEqual(workspaceBox!.y + workspaceBox!.height);
+                else expect(lessonBox!.y + lessonBox!.height).toBeLessThanOrEqual(workspaceBox!.y);
                 expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
             }
         }

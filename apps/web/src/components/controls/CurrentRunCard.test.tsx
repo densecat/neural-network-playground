@@ -79,7 +79,6 @@ describe('CurrentRunCard', () => {
         render(<CurrentRunCard />);
 
         expect(screen.getByText('Current run')).toBeInTheDocument();
-        expect(screen.getByText('Train data loss (full split) 0.2200')).toBeInTheDocument();
         expect(screen.getByText('Training objective 0.2300')).toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: 'Learn about Data loss' }));
 
@@ -130,10 +129,62 @@ describe('CurrentRunCard', () => {
         expect(screen.getByText('Batch trend through step 128')).toBeInTheDocument();
         expect(screen.getByText('Full evaluation 3 at step 120')).toBeInTheDocument();
         expect(screen.getByText('Epoch 4')).toBeInTheDocument();
-        expect(screen.getByText('Batch trend (EMA) 0.2000')).toBeInTheDocument();
-        expect(screen.getByText('Train data loss (full split) 0.2200')).toBeInTheDocument();
-        expect(screen.getByText('Test data loss (full split) 0.3100')).toBeInTheDocument();
         expect(screen.getByText('gap +0.0900')).toBeInTheDocument();
+    });
+
+    it.each([
+        ['binary', 'xor-hidden', true],
+        ['three-class', 'three-class-clusters', true],
+        ['regression', 'regression-plane', false],
+    ] as const)('adds only what the metrics above omit for a %s run', (_task, id, classification) => {
+        installCurrent(prepared(id));
+        installTrained(prepared(id));
+        useTrainingStore.setState({
+            status: 'paused',
+            latestLiveSignal: live(128, 4),
+            latestEvaluation: {
+                evaluationId: 3,
+                trigger: 'cadence',
+                model: { generationId: 1, revision: 128, step: 128, epoch: 4 },
+                dataset: { generatorVersion: 1, datasetKey: 'd', trainCount: 210, testCount: 90 },
+                objectiveKey: 'o',
+                train: { basis: { kind: 'full-split', split: 'train', sampleCount: 210, populationCount: 210 }, values: { dataLoss: 0.22, ...(classification && { accuracy: 0.9 }) } },
+                test: { basis: { kind: 'full-split', split: 'test', sampleCount: 90, populationCount: 90 }, values: { dataLoss: 0.31, ...(classification && { accuracy: 0.8 }) } },
+                objective: { regularizationPenalty: 0.01, trainTotalObjective: 0.23 },
+            },
+        });
+        render(<CurrentRunCard />);
+
+        const metrics = screen.getByLabelText('Run metrics');
+        expect(metrics).toHaveTextContent('gap +0.0900');
+        expect(metrics).not.toHaveTextContent(/data loss \(full split\)|Batch trend|accuracy/);
+        expect(screen.queryByText('Training objective 0.2300') !== null).toBe(classification);
+        expect(screen.getByRole('button', { name: 'Learn about Data loss' })).toBeInTheDocument();
+    });
+
+    it('separates thousands in every step it states', () => {
+        installTrained();
+        useTrainingStore.setState({ status: 'running', latestLiveSignal: live(9750, 4) });
+        const view = render(<CurrentRunCard />);
+        expect(screen.getByText('Training is updating the model at step 9,750.')).toBeInTheDocument();
+        view.unmount();
+
+        useTrainingStore.setState({
+            status: 'idle',
+            latestLiveSignal: live(9750, 4),
+            latestEvaluation: {
+                evaluationId: 3,
+                trigger: 'cadence',
+                model: { generationId: 1, revision: 1000, step: 1000, epoch: 3 },
+                dataset: { generatorVersion: 1, datasetKey: 'd', trainCount: 210, testCount: 90 },
+                objectiveKey: 'o',
+                train: { basis: { kind: 'full-split', split: 'train', sampleCount: 210, populationCount: 210 }, values: { dataLoss: 0.22 } },
+                test: { basis: { kind: 'full-split', split: 'test', sampleCount: 90, populationCount: 90 }, values: { dataLoss: 0.31 } },
+                objective: { regularizationPenalty: 0, trainTotalObjective: 0.22 },
+            },
+        });
+        render(<CurrentRunCard />);
+        expect(screen.getByText('The paired full evaluation is 8,750 steps behind the batch trend.')).toBeInTheDocument();
     });
 
     it('exposes the accepted model identity for browser-level invariant checks', () => {

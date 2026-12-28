@@ -1317,6 +1317,33 @@ describe('training worker scientific-trust V2 boundary', () => {
         expect(evidenceMessages(capture.messages).at(-1)?.latestEvaluation).toEqual(pause);
     });
 
+    it('publishes a frame of the final model on pause when back-pressure skipped the last ones', async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('crossOriginIsolated', false);
+        const fixtures = await createScientificTrustFixtures();
+        const capture = createCapturingPort();
+        workerApi.setStreamPort(capture.port);
+        await workerApi.initializeExperimentV2(withFreshId(fixtures.request));
+        workerApi.updateDemand({ ...DEFAULT_DEMAND, gridInterval: 1 });
+
+        // No frameAck is sent, so only the first tick can post a frame.
+        capture.dispatch({ type: 'startTraining', protocolVersion: WORKER_PROTOCOL_VERSION, stepsPerFrame: 5 });
+        await flushMicrotasks();
+        await vi.advanceTimersByTimeAsync(100);
+        const lastWhileRunning = snapshotMessages(capture.messages).at(-1)!;
+
+        capture.dispatch({ type: 'stopTraining', protocolVersion: WORKER_PROTOCOL_VERSION });
+        await flushMicrotasks();
+
+        const pause = workerApi.getMetricHistoryV2().evaluationHistory.at(-1)!;
+        const frame = snapshotMessages(capture.messages).at(-1)!;
+        expect(lastWhileRunning.model!.step).toBeLessThan(pause.model.step);
+        expect(frame.model).toEqual(pause.model);
+        expect(frame.outputGrid).toBeDefined();
+        const status = capture.messages.map((message) => (message as { type?: string }).type).lastIndexOf('status');
+        expect(capture.messages.indexOf(frame)).toBeLessThan(status);
+    });
+
     it('publishes live batch loss from the exact post-update model revision', async () => {
         const fixtures = await createScientificTrustFixtures();
         await workerApi.initializeExperimentV2(withFreshId(fixtures.request));

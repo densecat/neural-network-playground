@@ -17,6 +17,12 @@ const DATASET_LABELS: Readonly<Record<StandardExperimentRecipeV2['task']['datase
     'reg-gauss': 'Regression gaussian',
 };
 
+const OPTIMIZER_LABELS: Readonly<Record<StandardExperimentRecipeV2['training']['optimizer']['kind'], string>> = {
+    sgd: 'SGD',
+    'sgd-momentum': 'SGD + momentum',
+    adam: 'Adam',
+};
+
 export function createDefaultRunTitle(
     recipe: StandardExperimentRecipeV2,
     snapshot: ExperimentRunRecordV2['snapshot'],
@@ -27,5 +33,6 @@ export function createDefaultRunTitle(
         ...recipe.model.hiddenLayers,
         outputWidth,
     ].join('-');
-    return `${DATASET_LABELS[recipe.task.dataset]} · ${architecture} · step ${snapshot.model.step}`;
+    const optimizer = OPTIMIZER_LABELS[recipe.training.optimizer.kind];
+    return `${DATASET_LABELS[recipe.task.dataset]} · ${architecture} · ${optimizer} · step ${snapshot.model.step}`;
 }

@@ -32,24 +32,25 @@ function hasFunctionValue(value: unknown): boolean {
 }
 
 describe('lesson registry invariants', () => {
-    it('exposes the default lesson with an exact revision-pinned XOR recipe', () => {
+    it('exposes the default lesson with an exact revision-pinned single-neuron recipe', () => {
         const lesson = getLessonDefinition();
 
-        expect(DEFAULT_LESSON_ID).toBe('lesson-xor-hidden-layers');
+        expect(DEFAULT_LESSON_ID).toBe('lesson-single-neuron-linear-separator');
         expect(lesson).toMatchObject({
             id: DEFAULT_LESSON_ID,
-            recipeRef: { id: 'xor-hidden', revision: 1 },
-            title: 'XOR Needs Hidden Layers',
+            recipeRef: { id: 'single-neuron', revision: 1 },
+            title: 'Single Neuron Linear Separator',
         });
+        expect(LESSON_DEFINITIONS[0].id).toBe(DEFAULT_LESSON_ID);
         expect(lesson).not.toHaveProperty('presetId');
     });
 
     it('keeps the expanded lesson library explicit', () => {
         expect(LESSON_DEFINITIONS.map((lesson) => lesson.id)).toEqual([
-            'lesson-xor-hidden-layers',
             'lesson-single-neuron-linear-separator',
             'lesson-regression-plane-baseline',
             'lesson-circle-hidden-layer',
+            'lesson-xor-hidden-layers',
             'lesson-feature-engineering-circle',
             'lesson-spiral-depth',
             'lesson-learning-rate-tuning',
@@ -99,7 +100,7 @@ describe('lesson registry invariants', () => {
         };
 
         expect(() => getLessonRecipe(missingRevision))
-            .toThrow('Missing guided lesson recipe: xor-hidden@999');
+            .toThrow('Missing guided lesson recipe: single-neuron@999');
     });
 
     it('exposes exactly one approved multiclass lesson recipe', () => {

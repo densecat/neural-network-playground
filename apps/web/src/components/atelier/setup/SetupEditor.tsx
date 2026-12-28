@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef, type FocusEvent } from 'react';
 import { ALL_FEATURES, ACTIVATION_LABELS, type DatasetId } from '@nn-playground/engine';
 import { PREPARED_PRESETS, MAX_NEURONS_PER_LAYER } from '@nn-playground/shared';
 import type { RecipeDraftController, SetupTab } from '../../../hooks/useRecipeDraft.ts';
@@ -34,6 +34,17 @@ const LABELS: Record<string, string> = {
     'binary-classification': 'Binary classification',
     'multiclass-classification': 'Multiclass classification', regression: 'Regression',
 };
+/** WebKit ignores scroll margins when it reveals a focused text field, so the sticky bar could hide it. */
+function revealAboveFooter({ target }: FocusEvent<HTMLElement>) {
+    requestAnimationFrame(() => {
+        const footer = target.closest('.atelier-setup')?.querySelector('.atelier-setup-footer');
+        if (!footer || footer.contains(target) || target !== document.activeElement
+            || getComputedStyle(footer).position !== 'sticky') return;
+        const covered = target.getBoundingClientRect().bottom - footer.getBoundingClientRect().top;
+        if (covered > 0) window.scrollBy(0, covered + 24);
+    });
+}
+
 export function SetupEditor({ controller: c, tab, onTabChange }: { controller: RecipeDraftController; tab: SetupTab; onTabChange(tab: SetupTab): void; }) {
     const fieldPrefix = useId();
     const variationHeading = useRef<HTMLHeadingElement>(null);
@@ -89,7 +100,7 @@ export function SetupEditor({ controller: c, tab, onTabChange }: { controller: R
                 </option>)}
             </select>
         </label>;
-    return <section className="atelier-setup" aria-label="Experiment setup" aria-busy={c.busy}>
+    return <section className="atelier-setup" aria-label="Experiment setup" aria-busy={c.busy} onFocus={revealAboveFooter}>
         <nav className="atelier-setup-tabs" aria-label="Setup sections">
             {(['dataset', 'network', 'training'] as const).map((t) => <button key={t} type="button" aria-current={tab === t ? 'page' : undefined} onClick={() => onTabChange(t)}>
                 {t === 'dataset' ? 'Data' : t === 'network' ? 'Inputs & layers' : 'Training'}
@@ -275,9 +286,13 @@ export function SetupEditor({ controller: c, tab, onTabChange }: { controller: R
             {c.submitted && <button type="button" onClick={c.commands.retry}>Retry setup sync</button>}
         </div>}
         <footer className="atelier-setup-footer">
-            <p>
-                {c.submitted ? 'Waiting for the new experiment to be ready…' : 'Applying setup restarts training. Changes across all three sections apply together.'}
-            </p>
+            <div className="atelier-setup-summary">
+                {/* Always mounted, so screen readers hear the note once when it appears. */}
+                <span role="status" className="atelier-setup-unapplied">{c.dirty ? 'Unapplied changes' : ''}</span>
+                <p>
+                    {c.submitted ? 'Waiting for the new experiment to be ready…' : 'Applying setup restarts training. Changes across all three sections apply together.'}
+                </p>
+            </div>
             <button type="button" disabled={c.busy || !c.dirty} onClick={c.commands.cancel}>Cancel</button>
             <button type="button" className="atelier-action" disabled={!c.canApply} onClick={() => void c.commands.apply()}>Apply changes</button>
         </footer>

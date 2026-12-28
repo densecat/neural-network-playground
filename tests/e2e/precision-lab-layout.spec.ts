@@ -63,6 +63,12 @@ for (const theme of ['light', 'dark'] as const) {
         }
         await page.getByRole('button', { name: 'Pause training', exact: true }).click();
         await expect(transport(page)).toHaveAttribute('data-status', 'paused');
+        // "Paused" shows at once; a batch already on its way from the worker can still land.
+        await expect(async () => {
+            const first = await identity(page);
+            await page.waitForTimeout(300);
+            expect(await identity(page)).toEqual(first);
+        }).toPass();
         const paused = await identity(page);
         for (const width of [320, 360, 390]) {
             await page.setViewportSize({ width, height: 844 });

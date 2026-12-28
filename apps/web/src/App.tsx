@@ -1,5 +1,5 @@
 // App owns model lifetime, recipe drafts and visualization demand across navigation.
-import { lazy, memo, Suspense, useEffect, useRef, useCallback, useState, type ComponentType, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useCallback, useState, type ComponentType, type ReactNode } from 'react';
 import { DEFAULT_DEMAND, type ExperimentRunRecordV2 } from '@nn-playground/shared';
 import { useLayoutStore } from './store/useLayoutStore.ts';
 import { useExperimentMemoryStore } from './store/experimentMemoryStore.ts';
@@ -170,6 +170,31 @@ function AtelierShell() {
     const regression = task?.kind === 'regression';
     const resultTabs = regression ? REGRESSION_RESULTS_TABS : RESULTS_TABS;
     const effectiveResultsTab = regression && resultsTab === 'errors' ? 'boundary' : resultsTab;
+    // On narrow screens the lesson panel leads the workspace in the DOM, not just
+    // visually. It is keyed, so reordering never remounts it and loses the lesson.
+    const lessonFirst = viewport.width <= 900;
+    const lessonAbove = lessonFirst && activeLessonId !== null && destination !== 'lessons';
+    const lessonHostRef = useRef<HTMLDivElement>(null);
+    // Moving DOM nodes can drop focus, so restore it after a resize reorders them.
+    const lessonOrder = useRef(lessonFirst);
+    const reorderFocus = useRef<Element | null>(null);
+    if (lessonOrder.current !== lessonFirst) {
+        lessonOrder.current = lessonFirst;
+        reorderFocus.current = document.activeElement;
+    }
+    useLayoutEffect(() => {
+        const focused = reorderFocus.current;
+        reorderFocus.current = null;
+        if (focused instanceof HTMLElement && focused !== document.activeElement) focused.focus({ preventScroll: true });
+    }, [lessonFirst]);
+    // Starting or resuming a lesson from further down the page brings its step into view.
+    useEffect(() => {
+        const host = lessonHostRef.current;
+        if (!host || !activeLessonId || destination !== 'playground') return;
+        if (lessonAbove) host.scrollIntoView?.({ block: 'nearest' });
+        // Beside the workspace the panel is tall, so only its top edge matters.
+        else if (viewport.width >= 1200 && host.getBoundingClientRect().top < 0) host.scrollIntoView?.({ block: 'start' });
+    }, [activeLessonId, destination]); // eslint-disable-line react-hooks/exhaustive-deps -- resizing must not scroll
     const stackedGraph = viewport.width < 1200 || activeLessonId !== null;
     const networkLayout = viewport.compact ? 'compact' : stackedGraph ? 'stacked' : 'wide';
 
@@ -217,6 +242,78 @@ function AtelierShell() {
     const dataset = task?.dataset ?? 'Experiment';
     const heading = destination === 'saved-runs' ? 'Saved runs' : destination === 'lessons' ? 'Learn by experimenting' : `${dataset.charAt(0).toUpperCase()}${dataset.slice(1)} experiment`;
     const description = destination === 'saved-runs' ? 'Keep the evidence. Compare what changed.' : destination === 'lessons' ? 'Small experiments. Ideas that become visible.' : 'Shape a network. Watch it learn.';
+    const workspace = destination === 'playground' && <div key="workspace" className="atelier-workspace">
+        <Tabs panelPrefix="workspace" label="Experiment workspace" items={WORKSPACE_TABS} value={workspaceTab} onChange={(tab) => navigate('playground',tab)} />
+        {workspaceTab === 'network' && recordsReady && !hasRecords && !cueDismissed && !hasStartedLesson && !activeLessonId && <aside className="atelier-notice atelier-invitation" aria-label="Getting started">
+            <p>Start small. Follow a guided experiment.</p>
+            {!draft.isFirstExercise && <button type="button" onClick={startExercise} disabled={preparing || draft.busy || draft.dirty || !draft.recipe}>{FIRST_RUN_EXERCISE.title}</button>}
+            <button type="button" onClick={() => navigate('lessons')}>Explore lessons</button>
+            <button type="button" aria-label="Dismiss lesson suggestion" onClick={() => useLayoutStore.getState().dismissLessonCue()}>Not now</button>
+        </aside>}
+        <TabPanels panelPrefix="workspace" items={WORKSPACE_TABS} value={workspaceTab} className="atelier-tab-content">
+            <ErrorBoundary title="Workspace unavailable" description="This view could not render. Your experiment remains available in the other views.">
+            {workspaceTab === 'setup' && <>
+                {draft.isFirstExercise && <section className="atelier-section" aria-labelledby="first-exercise-title">
+                    <h2 id="first-exercise-title" ref={focusExerciseHeading} tabIndex={-1}>{FIRST_RUN_EXERCISE.title}</h2>
+                    {draft.dirty && <p>Choose Apply changes to start this exercise, or Cancel to keep your current setup.</p>}
+                    <p>{FIRST_RUN_EXERCISE.instructions}</p>
+                </section>}
+                <SetupEditor controller={draft} tab={setupTab} onTabChange={(tab) => useLayoutStore.getState().setSetupTab(tab)} />
+            </>}
+            {workspaceTab === 'network' && <>
+                <NetworkWorkspace
+                    layout={networkLayout}
+                    region={networkRegion}
+                    onRegionChange={setNetworkRegion}
+                    overlay={overlay}
+                    selection={selection}
+                    onSetup={openSetup}
+                    onResults={() => {
+                        useLayoutStore.getState().setResultsTab('boundary');
+                        navigate('playground', 'results');
+                    }}
+                />
+                <EvidenceMetrics />
+            </>}
+            {workspaceTab === 'results' && <section className="atelier-evidence">
+                <Tabs
+                    panelPrefix="results"
+                    label="Results views"
+                    items={resultTabs}
+                    value={effectiveResultsTab}
+                    onChange={(tab) => {
+                        if (tab === 'errors') overlay.setOverlayMode('misclassification');
+                        useLayoutStore.getState().setResultsTab(tab);
+                    }}
+                />
+                <TabPanels panelPrefix="results" items={resultTabs} value={effectiveResultsTab} tabIndex={0}>
+                    {effectiveResultsTab === 'boundary' && <>
+                        <OptionalView title="Prediction unavailable">
+                            <div className="atelier-results-boundary"><PredictionWorkspace overlay={overlay} details /></div>
+                        </OptionalView>
+                        <EvidenceMetrics />
+                    </>}
+                    {effectiveResultsTab === 'learning' && <>
+                        <OptionalView title="Learning chart unavailable"><LossChart /></OptionalView>
+                        <EvidenceMetrics />
+                        <OptionalView title="Training explanation unavailable"><TrainingExplanationPanel /></OptionalView>
+                        <CurrentRunCard />
+                    </>}
+                    {effectiveResultsTab === 'errors' && <div className="atelier-results-errors">
+                        <div className="atelier-error-map">
+                            <h2>Prediction field</h2>
+                            <OptionalView title="Prediction unavailable"><PredictionWorkspace overlay={overlay} details /></OptionalView>
+                        </div>
+                        <OptionalView title="Confusion matrix unavailable"><ConfusionMatrix /></OptionalView>
+                    </div>}
+                </TabPanels>
+            </section>}
+            {workspaceTab === 'inspect' && <section className="atelier-evidence"><OptionalView title="Workspace unavailable"><InspectionPanel onPause={training.pause} /></OptionalView></section>}
+            </ErrorBoundary>
+        </TabPanels>
+    </div>;
+    const savedRuns = (savedVisited || destination === 'saved-runs') && <div key="saved-runs" hidden={destination !== 'saved-runs'}><OptionalView title="Saved runs unavailable"><RunHistoryPanel saveController={saveController} saveFocusRequest={saveFocusRequest} onTryVariation={tryVariation} variationDisabled={draft.busy} /></OptionalView></div>;
+    const lessonHost = (lessonsVisited || destination === 'lessons') && <div key="lesson" ref={lessonHostRef} className={lessonAbove ? 'atelier-lesson-host atelier-lesson-host--above' : 'atelier-lesson-host'} hidden={destination !== 'lessons' && !activeLessonId}><OptionalView title="Lessons unavailable"><GuidedLessonPanel onNavigate={requestGuardedNavigation} onReset={stableReset} onHighlightChange={setLessonHighlight} /></OptionalView></div>;
     return <div className="atelier" data-workspace={workspaceTab} data-destination={destination} data-short-viewport={viewport.short || undefined} ref={backgroundRef} data-lesson-highlight={lessonHighlight ?? undefined}>
         <a className="skip-link" href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>Skip to main content</a>
         <TrainingAnnouncements />
@@ -227,78 +324,7 @@ function AtelierShell() {
             {configError && <div className="atelier-notice" role="alert"><p>{configError}</p><button type="button" onClick={() => useTrainingStore.getState().retryConfigSync()}>Retry configuration</button></div>}
             <AtelierTransport training={training} onCheckpoints={() => openUtility('checkpoints')} />
             <div className="atelier-workspace-layout">
-            {destination === 'playground' && <div className="atelier-workspace">
-                <Tabs panelPrefix="workspace" label="Experiment workspace" items={WORKSPACE_TABS} value={workspaceTab} onChange={(tab) => navigate('playground',tab)} />
-                {workspaceTab === 'network' && recordsReady && !hasRecords && !cueDismissed && !hasStartedLesson && !activeLessonId && <aside className="atelier-notice atelier-invitation" aria-label="Getting started">
-                    <p>Start small. Follow a guided experiment.</p>
-                    {!draft.isFirstExercise && <button type="button" onClick={startExercise} disabled={preparing || draft.busy || draft.dirty || !draft.recipe}>{FIRST_RUN_EXERCISE.title}</button>}
-                    <button type="button" onClick={() => navigate('lessons')}>Explore lessons</button>
-                    <button type="button" aria-label="Dismiss lesson suggestion" onClick={() => useLayoutStore.getState().dismissLessonCue()}>Not now</button>
-                </aside>}
-                <TabPanels panelPrefix="workspace" items={WORKSPACE_TABS} value={workspaceTab} className="atelier-tab-content">
-                    <ErrorBoundary title="Workspace unavailable" description="This view could not render. Your experiment remains available in the other views.">
-                    {workspaceTab === 'setup' && <>
-                        {draft.isFirstExercise && <section className="atelier-section" aria-labelledby="first-exercise-title">
-                            <h2 id="first-exercise-title" ref={focusExerciseHeading} tabIndex={-1}>{FIRST_RUN_EXERCISE.title}</h2>
-                            {draft.dirty && <p>Choose Apply changes to start this exercise, or Cancel to keep your current setup.</p>}
-                            <p>{FIRST_RUN_EXERCISE.instructions}</p>
-                        </section>}
-                        <SetupEditor controller={draft} tab={setupTab} onTabChange={(tab) => useLayoutStore.getState().setSetupTab(tab)} />
-                    </>}
-                    {workspaceTab === 'network' && <>
-                        <NetworkWorkspace
-                            layout={networkLayout}
-                            region={networkRegion}
-                            onRegionChange={setNetworkRegion}
-                            overlay={overlay}
-                            selection={selection}
-                            onSetup={openSetup}
-                            onResults={() => {
-                                useLayoutStore.getState().setResultsTab('boundary');
-                                navigate('playground', 'results');
-                            }}
-                        />
-                        <EvidenceMetrics />
-                    </>}
-                    {workspaceTab === 'results' && <section className="atelier-evidence">
-                        <Tabs
-                            panelPrefix="results"
-                            label="Results views"
-                            items={resultTabs}
-                            value={effectiveResultsTab}
-                            onChange={(tab) => {
-                                if (tab === 'errors') overlay.setOverlayMode('misclassification');
-                                useLayoutStore.getState().setResultsTab(tab);
-                            }}
-                        />
-                        <TabPanels panelPrefix="results" items={resultTabs} value={effectiveResultsTab} tabIndex={0}>
-                            {effectiveResultsTab === 'boundary' && <>
-                                <OptionalView title="Prediction unavailable">
-                                    <div className="atelier-results-boundary"><PredictionWorkspace overlay={overlay} details /></div>
-                                </OptionalView>
-                                <EvidenceMetrics />
-                            </>}
-                            {effectiveResultsTab === 'learning' && <>
-                                <OptionalView title="Learning chart unavailable"><LossChart /></OptionalView>
-                                <EvidenceMetrics />
-                                <OptionalView title="Training explanation unavailable"><TrainingExplanationPanel /></OptionalView>
-                                <CurrentRunCard />
-                            </>}
-                            {effectiveResultsTab === 'errors' && <div className="atelier-results-errors">
-                                <div className="atelier-error-map">
-                                    <h2>Prediction field</h2>
-                                    <OptionalView title="Prediction unavailable"><PredictionWorkspace overlay={overlay} details /></OptionalView>
-                                </div>
-                                <OptionalView title="Confusion matrix unavailable"><ConfusionMatrix /></OptionalView>
-                            </div>}
-                        </TabPanels>
-                    </section>}
-                    {workspaceTab === 'inspect' && <section className="atelier-evidence"><OptionalView title="Workspace unavailable"><InspectionPanel onPause={training.pause} /></OptionalView></section>}
-                    </ErrorBoundary>
-                </TabPanels>
-            </div>}
-            {(savedVisited || destination === 'saved-runs') && <div hidden={destination !== 'saved-runs'}><OptionalView title="Saved runs unavailable"><RunHistoryPanel saveController={saveController} saveFocusRequest={saveFocusRequest} onTryVariation={tryVariation} variationDisabled={draft.busy} /></OptionalView></div>}
-            {(lessonsVisited || destination === 'lessons') && <div className="atelier-lesson-host" hidden={destination !== 'lessons' && !activeLessonId}><OptionalView title="Lessons unavailable"><GuidedLessonPanel onNavigate={requestGuardedNavigation} onReset={stableReset} onHighlightChange={setLessonHighlight} /></OptionalView></div>}
+                {lessonFirst ? [lessonHost, workspace, savedRuns] : [workspace, savedRuns, lessonHost]}
             </div>
         </main>
         <footer className="atelier-footer"><span>NN·FORGE · Experiments stay in your browser</span><span>Data → network → prediction</span></footer>

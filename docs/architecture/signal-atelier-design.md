@@ -27,9 +27,19 @@ Every visual acceptance capture must use deterministic recipes and real engine o
 Responsive rules use the `atelier` root container so browser/document zoom also
 changes composition. `useAtelierViewport` exposes the usable width/height for
 compact mounting and virtual-keyboard-aware forms. The training transport stays in normal flow above the content at every width;
-the workspace tab row remains reachable. Setup uses a bounded scrolling form and
-a separate Apply/Cancel footer, keeping actions available without covering fields. Large graphs keep local pan,
-zoom, and a bounded structural summary instead of shrinking neuron targets.
+the workspace tab row remains reachable. Setup flows with the page. Its Apply/Cancel
+footer sticks to the bottom only when the container is at least 760px wide and
+the viewport is more than 600px tall, with scroll margins so it never covers a
+focused field; otherwise it stays in normal flow. Large graphs keep local pan,
+zoom, and a bounded structural summary instead of shrinking neuron targets. The
+graph grows with its largest layer and refits on resize until the user pans or
+zooms; Fit restores that. At a zoom limit the wheel scrolls the page.
+
+At 1440x900 a first visit shows Play, the latest test evaluation, all three plots
+and the whole default network without scrolling. The transport readout names its
+evaluated step whenever the model has moved on. At 900px and narrower an active
+lesson sits above the workspace, and resizing never hides its current step.
+Pausing publishes a final frame, so the map and weights match the reported step.
 
 The approved source gallery contains 20 states. Their complete feature mapping
 and release checklist are maintained in `docs/qa/signal-atelier-acceptance.md`.

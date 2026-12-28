@@ -57,6 +57,11 @@ function drawSeries(
     ctx.stroke();
 }
 
+function formatLossTick(value: number): string {
+    if (value === 0) return '0';
+    return value < 0.01 ? value.toExponential(1) : value.toFixed(2);
+}
+
 function drawChart(
     ctx: CanvasRenderingContext2D,
     width: number,
@@ -108,7 +113,7 @@ function drawChart(
         ctx.beginPath(); ctx.moveTo(PADDING.left, y); ctx.lineTo(width - PADDING.right, y);
         ctx.strokeStyle = palette.rule; ctx.lineWidth = 0.5; ctx.stroke();
         ctx.fillStyle = palette.muted;
-        ctx.fillText(tab === 'accuracy' ? `${Math.round(value * 100)}%` : value < 0.01 ? value.toExponential(1) : value.toFixed(2), PADDING.left - 10, y + 4);
+        ctx.fillText(tab === 'accuracy' ? `${Math.round(value * 100)}%` : formatLossTick(value), PADDING.left - 10, y + 4);
     }
     drawSeries(ctx, trend, palette.muted, stepMin, stepMax, valueMax, width, height, [2, 5]);
     drawSeries(ctx, train, '#3984BD', stepMin, stepMax, valueMax, width, height);

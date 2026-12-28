@@ -96,6 +96,13 @@ function deferApplyCompletion(apply: PlaygroundStore['applyRecipe']) {
     };
 }
 
+async function chooseXorLesson(user: ReturnType<typeof userEvent.setup>) {
+    await user.selectOptions(
+        screen.getByRole('combobox', { name: 'Guided lesson' }),
+        'lesson-xor-hidden-layers',
+    );
+}
+
 describe('GuidedLessonPanel', () => {
     let originalApplyRecipe: PlaygroundStore['applyRecipe'];
     let initialLiveSignal: LiveTrainingSignal;
@@ -125,9 +132,10 @@ describe('GuidedLessonPanel', () => {
         const user = userEvent.setup();
         const onReset = vi.fn();
         const onHighlightChange = vi.fn();
-        const target = getLessonRecipe(getLessonDefinition()!);
+        const target = getLessonRecipe(getLessonDefinition('lesson-xor-hidden-layers')!);
 
         render(<GuidedLessonPanel onReset={onReset} onHighlightChange={onHighlightChange} />);
+        await chooseXorLesson(user);
         await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
 
         await waitFor(() => {
@@ -147,10 +155,23 @@ describe('GuidedLessonPanel', () => {
         expect(screen.getByText('Step 1 of 4')).toBeInTheDocument();
     });
 
+    it('starts the single-neuron lesson when nothing else has been chosen', async () => {
+        const user = userEvent.setup();
+        render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
+
+        expect(screen.getByRole('combobox', { name: 'Guided lesson' }))
+            .toHaveValue('lesson-single-neuron-linear-separator');
+        await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
+        await screen.findByText('Step 1 of 3');
+
+        expect(useLayoutStore.getState().activeLessonId).toBe('lesson-single-neuron-linear-separator');
+    });
+
     it('discloses the reset consequence before starting without leaving a start control active', async () => {
         const user = userEvent.setup();
         const onReset = vi.fn();
         render(<GuidedLessonPanel onReset={onReset} onHighlightChange={vi.fn()} />);
+        await chooseXorLesson(user);
 
         expect(screen.getByText(STATE_EFFECTS['lesson-start'], { exact: true })).toBeVisible();
         const startButton = screen.getByRole('button', { name: 'Start lesson and reset' });
@@ -195,6 +216,7 @@ describe('GuidedLessonPanel', () => {
         const user = userEvent.setup();
         const onHighlightChange = vi.fn();
         render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={onHighlightChange} />);
+        await chooseXorLesson(user);
 
         await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
         await screen.findByText('Step 1 of 4');
@@ -231,6 +253,7 @@ describe('GuidedLessonPanel', () => {
             resultsTab: 'learning',
         });
         render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
+        await chooseXorLesson(user);
 
         await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
         await screen.findByText('Step 1 of 4');
@@ -426,6 +449,7 @@ describe('GuidedLessonPanel', () => {
     it('shows Try this without a false Done state for a step with no completion rule', async () => {
         const user = userEvent.setup();
         render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
+        await chooseXorLesson(user);
 
         await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
         await screen.findByText('Step 1 of 4');
@@ -815,6 +839,7 @@ describe('GuidedLessonPanel', () => {
     it('preserves explicit button semantics and keyboard lesson navigation', async () => {
         const user = userEvent.setup();
         render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
+        await chooseXorLesson(user);
 
         const startButton = screen.getByRole('button', { name: 'Start lesson and reset' });
         expect(startButton).toHaveAttribute('type', 'button');
@@ -839,22 +864,83 @@ describe('GuidedLessonPanel', () => {
             screen.getByRole('combobox', { name: 'Guided lesson' }),
             'lesson-regression-plane-baseline',
         );
+        await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
+        await screen.findByText('Step 1 of 4');
         await user.click(screen.getByRole('button', { name: 'Collapse guided lesson drawer' }));
         expect(screen.getByRole('button', { name: 'Expand guided lesson drawer' }))
             .toHaveAttribute('aria-expanded', 'false');
 
         await user.click(screen.getByRole('button', { name: 'Expand guided lesson drawer' }));
+        await user.click(screen.getByRole('button', { name: 'All lessons' }));
         expect(screen.getByRole('combobox', { name: 'Guided lesson' }))
             .toHaveValue('lesson-regression-plane-baseline');
     });
 
-    it('defaults to collapsed on compact screens', () => {
+    it('opens on the first step when a lesson starts on a compact screen, and still collapses', async () => {
         mockCompactLessonDrawer(true);
+        const user = userEvent.setup();
         render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
+
+        await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
+
+        expect(await screen.findByRole('button', { name: 'Next lesson step' })).toBeVisible();
+        const collapse = screen.getByRole('button', { name: 'Collapse guided lesson drawer' });
+        expect(collapse).toHaveAttribute('aria-expanded', 'true');
+
+        await user.click(collapse);
+        expect(screen.getByRole('button', { name: 'Expand guided lesson drawer' }))
+            .toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByRole('button', { name: 'Next lesson step' })).not.toBeInTheDocument();
+    });
+
+    it('always shows the lesson library, without a drawer control, on compact screens', () => {
+        mockCompactLessonDrawer(true);
+        const { container } = render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
+
+        expect(screen.getByRole('combobox', { name: 'Guided lesson' })).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Start lesson and reset' })).toBeVisible();
+        expect(screen.queryByRole('button', { name: /guided lesson drawer/ })).not.toBeInTheDocument();
+        expect(container.querySelector('.lesson-heading')).toBeNull();
+    });
+
+    it('shows preparation progress and failure in the compact library', async () => {
+        mockCompactLessonDrawer(true);
+        const user = userEvent.setup();
+        let resolveApply!: (result: ApplyResult) => void;
+        const pending = new Promise<ApplyResult>((resolve) => {
+            resolveApply = resolve;
+        });
+        usePlaygroundStore.setState({ applyRecipe: vi.fn(() => pending) });
+        render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
+
+        await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
+        expect(screen.getByRole('status')).toHaveTextContent('Preparing lesson');
+
+        await act(async () => {
+            resolveApply({
+                ok: false,
+                issues: [{ code: 'invalid-field', path: 'recipe', message: 'Compact failure' }],
+            });
+            await pending;
+        });
+
+        expect(screen.getByRole('alert')).toHaveTextContent('recipe: Compact failure');
+        expect(screen.getByRole('button', { name: 'Retry lesson' })).toBeEnabled();
+    });
+
+    it('keeps the active panel drawer state across a visit to the library', async () => {
+        const user = userEvent.setup();
+        render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
+        await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
+        await user.click(await screen.findByRole('button', { name: 'Collapse guided lesson drawer' }));
+
+        act(() => useLayoutStore.getState().navigate('lessons'));
+        expect(screen.queryByRole('button', { name: /guided lesson drawer/ })).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Resume Single Neuron Linear Separator' }));
 
         expect(screen.getByRole('button', { name: 'Expand guided lesson drawer' }))
             .toHaveAttribute('aria-expanded', 'false');
-        expect(screen.queryByRole('button', { name: 'Start lesson and reset' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Next lesson step' })).not.toBeInTheDocument();
     });
 
     it('clears the active highlight when an active lesson unmounts', async () => {
@@ -878,6 +964,7 @@ describe('GuidedLessonPanel', () => {
         const user = userEvent.setup();
         const onReset = vi.fn();
         render(<GuidedLessonPanel onReset={onReset} />);
+        await chooseXorLesson(user);
         await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
         await user.click(await screen.findByRole('button', { name: 'Next lesson step' }));
         const prepared = currentPreparedForTest();
@@ -897,6 +984,7 @@ describe('GuidedLessonPanel', () => {
         const onNavigate = vi.fn((action: () => void) => { pending = action; });
         const onReset = vi.fn();
         render(<GuidedLessonPanel onReset={onReset} onNavigate={onNavigate} />);
+        await chooseXorLesson(user);
         const prepared = currentPreparedForTest();
         await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
         expect(onReset).not.toHaveBeenCalled();
@@ -932,6 +1020,7 @@ describe('GuidedLessonPanel', () => {
         const user = userEvent.setup();
         const onReset = vi.fn();
         render(<GuidedLessonPanel onReset={onReset} />);
+        await chooseXorLesson(user);
         await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
         await user.click(await screen.findByRole('button', { name: 'Next lesson step' }));
         const deferred = deferApplyCompletion(originalApplyRecipe);
@@ -958,6 +1047,7 @@ describe('GuidedLessonPanel', () => {
         const user = userEvent.setup();
         const onReset = vi.fn();
         render(<GuidedLessonPanel onReset={onReset} />);
+        await chooseXorLesson(user);
         await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
         await user.click(await screen.findByRole('button', { name: 'Next lesson step' }));
         await user.click(screen.getByRole('button', { name: 'All lessons' }));

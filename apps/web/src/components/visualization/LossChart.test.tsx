@@ -173,6 +173,33 @@ describe('LossChart scientific evidence series', () => {
         expect(screen.getByText(/Full evaluation 31 at step 1,230/i)).toBeInTheDocument();
     });
 
+    it('labels the zero tick 0 and keeps small ticks in exponential form', () => {
+        const context = createMockContext();
+        HTMLCanvasElement.prototype.getContext = vi.fn(
+            () => context as unknown as CanvasRenderingContext2D,
+        ) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+        const tiny = (value: number) => atStep({
+            ...pair,
+            train: { ...pair.train, values: { ...pair.train.values, dataLoss: value } },
+            test: { ...pair.test, values: { ...pair.test.values, dataLoss: value } },
+            objective: { regularizationPenalty: 0, trainTotalObjective: value },
+        }, 9750);
+        useTrainingStore.getState().resetEvidence();
+        useTrainingStore.getState().applyEvidence({
+            type: 'evidence',
+            protocolVersion: 2,
+            liveSignal: atStep({ ...live, dataLoss: 0.004 }, 9750),
+            latestEvaluation: tiny(0.004),
+        });
+        render(<LossChart />);
+
+        const labels = context.fillText.mock.calls.map((call) => call[0]);
+        expect(labels).toContain('0');
+        expect(labels).not.toContain('0.0e+0');
+        expect(labels).toContain('4.2e-3');
+        expect(labels).toContain('9,750');
+    });
+
     it('redraws when scientific metric versions advance', () => {
         render(<LossChart />);
         const initialPaints = fillRect.mock.calls.length;

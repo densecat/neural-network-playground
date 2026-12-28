@@ -10,54 +10,9 @@ export const VALID_LESSON_TARGETS = [
     'transport',
 ] as const satisfies readonly LessonTarget[];
 
-export const DEFAULT_LESSON_ID = 'lesson-xor-hidden-layers';
+export const DEFAULT_LESSON_ID = 'lesson-single-neuron-linear-separator';
 
 export const LESSON_DEFINITIONS = [
-    {
-        id: 'lesson-xor-hidden-layers',
-        title: 'XOR Needs Hidden Layers',
-        summary: 'See why a straight boundary cannot solve XOR and how hidden layers create bends.',
-        recipeRef: { id: 'xor-hidden', revision: 1 },
-        estimatedMinutes: 4,
-        steps: [
-            {
-                id: 'read-xor-pattern',
-                title: 'Read the XOR pattern',
-                target: 'data',
-                tab: 'data',
-                phase: 'build',
-                body: 'The XOR preset alternates labels by quadrant, so no single straight line can separate every point.',
-                tryThis: 'Check that XOR is selected, then read the samples, noise, and train/test summary.',
-            },
-            {
-                id: 'give-model-capacity',
-                title: 'Give the model capacity',
-                target: 'network',
-                tab: 'network',
-                phase: 'build',
-                body: 'Two hidden layers let the network combine simple bends into the corners needed for XOR.',
-                tryThis: 'Count the two hidden layers, then compare their neuron widths in the Network controls.',
-            },
-            {
-                id: 'use-steady-updates',
-                title: 'Use steady updates',
-                target: 'hyperparams',
-                tab: 'hyperparams',
-                phase: 'build',
-                body: 'A moderate learning rate and small batches make the loss react without bouncing wildly.',
-                tryThis: 'Compare the Learning rate and Batch size controls, then note the selected settings.',
-            },
-            {
-                id: 'train-in-small-moves',
-                title: 'Train in small moves',
-                target: 'transport',
-                phase: 'run',
-                evidenceView: 'boundary',
-                body: 'Step or play from the transport controls and watch the boundary change as weights update.',
-                tryThis: 'Select Step once, then watch the XOR decision boundary update in Results → Boundary.',
-            },
-        ],
-    },
     {
         id: 'lesson-single-neuron-linear-separator',
         title: 'Single Neuron Linear Separator',
@@ -181,6 +136,51 @@ export const LESSON_DEFINITIONS = [
                 evidenceView: 'boundary',
                 body: 'Run training and compare the center region against the outer ring as the hidden layer learns the curve.',
                 tryThis: 'Select Step once, then watch for the circle boundary to change in Results → Boundary.',
+            },
+        ],
+    },
+    {
+        id: 'lesson-xor-hidden-layers',
+        title: 'XOR Needs Hidden Layers',
+        summary: 'See why a straight boundary cannot solve XOR and how hidden layers create bends.',
+        recipeRef: { id: 'xor-hidden', revision: 1 },
+        estimatedMinutes: 4,
+        steps: [
+            {
+                id: 'read-xor-pattern',
+                title: 'Read the XOR pattern',
+                target: 'data',
+                tab: 'data',
+                phase: 'build',
+                body: 'The XOR preset alternates labels by quadrant, so no single straight line can separate every point.',
+                tryThis: 'Check that XOR is selected, then read the samples, noise, and train/test summary.',
+            },
+            {
+                id: 'give-model-capacity',
+                title: 'Give the model capacity',
+                target: 'network',
+                tab: 'network',
+                phase: 'build',
+                body: 'Two hidden layers let the network combine simple bends into the corners needed for XOR.',
+                tryThis: 'Count the two hidden layers, then compare their neuron widths in the Network controls.',
+            },
+            {
+                id: 'use-steady-updates',
+                title: 'Use steady updates',
+                target: 'hyperparams',
+                tab: 'hyperparams',
+                phase: 'build',
+                body: 'A moderate learning rate and small batches make the loss react without bouncing wildly.',
+                tryThis: 'Compare the Learning rate and Batch size controls, then note the selected settings.',
+            },
+            {
+                id: 'train-in-small-moves',
+                title: 'Train in small moves',
+                target: 'transport',
+                phase: 'run',
+                evidenceView: 'boundary',
+                body: 'Step or play from the transport controls and watch the boundary change as weights update.',
+                tryThis: 'Select Step once, then watch the XOR decision boundary update in Results → Boundary.',
             },
         ],
     },

@@ -16,10 +16,6 @@ function formatSignedMetric(value: number | undefined): string {
     return `${value > 0 ? '+' : ''}${value.toFixed(4)}`;
 }
 
-function formatAccuracy(value: number | undefined): string {
-    return value === undefined || !Number.isFinite(value) ? 'n/a' : `${(value * 100).toFixed(1)}%`;
-}
-
 function sourceLabel(source: Exclude<ConfigChangeSource, null>): string {
     switch (source) {
         case 'data':
@@ -110,7 +106,7 @@ function getRunStateCopy(args: {
         return {
             tone: 'live',
             title: 'Live run',
-            detail: `Training is updating the model${args.step === null ? '.' : ` at step ${args.step}.`}`,
+            detail: `Training is updating the model${args.step === null ? '.' : ` at step ${args.step.toLocaleString()}.`}`,
         };
     }
 
@@ -144,7 +140,7 @@ function getRunStateCopy(args: {
         return {
             tone: 'stale',
             title: 'Evaluation behind batch trend',
-            detail: `The paired full evaluation is ${args.evaluationAgeSteps} step${args.evaluationAgeSteps === 1 ? '' : 's'} behind the batch trend.`,
+            detail: `The paired full evaluation is ${args.evaluationAgeSteps?.toLocaleString()} step${args.evaluationAgeSteps === 1 ? '' : 's'} behind the batch trend.`,
         };
     }
 
@@ -227,21 +223,21 @@ export const CurrentRunCard = memo(function CurrentRunCard() {
                 <span>{evidence.currentModel ? `Epoch ${evidence.currentModel.epoch.toLocaleString()}` : 'Epoch 0'}</span>
                 {drift.groupLabels.length > 0 && <span>{drift.groupLabels.join(', ')}</span>}
             </div>
+            {/* Losses, test accuracy and the batch EMA are in the metrics above this card. */}
             {evidence.currentModel && (
                 <div className="forge-run-card__metrics" aria-label="Run metrics">
-                    <span>{`Batch trend (EMA) ${formatMetric(evidence.batchTrend?.dataLoss)}`}</span>
+                    {/* The metrics above show the objective only when there is no test accuracy. */}
+                    {evidence.fullEvaluation?.testAccuracy !== undefined && (
+                        <span>{`Training objective ${formatMetric(evidence.fullEvaluation.trainingObjective)}`}</span>
+                    )}
                     <span className="forge-context-card__concept-label">
-                        <span>{`Train data loss (full split) ${formatMetric(evidence.fullEvaluation?.trainDataLoss)}`}</span>
+                        <span>{`gap ${formatSignedMetric(evidence.generalizationGap ?? undefined)}`}</span>
                         <ConceptHelp
                             conceptId="data-loss"
                             guidanceLevel={guidanceLevel}
                             className="concept-help--block"
                         />
                     </span>
-                    <span>{`Test data loss (full split) ${formatMetric(evidence.fullEvaluation?.testDataLoss)}`}</span>
-                    <span>{`Training objective ${formatMetric(evidence.fullEvaluation?.trainingObjective)}`}</span>
-                    <span>{`gap ${formatSignedMetric(evidence.generalizationGap ?? undefined)}`}</span>
-                    <span>{`accuracy ${formatAccuracy(evidence.fullEvaluation?.testAccuracy)}`}</span>
                 </div>
             )}
         </section>

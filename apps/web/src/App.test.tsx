@@ -636,4 +636,84 @@ describe('App accessibility shell', () => {
         expect(screen.getByRole('region',{name:'Training controls'})).toBeInTheDocument();
         expect(trainingMock.reset).not.toHaveBeenCalled();
     });
+
+    describe('transport readout', () => {
+        const readout = () => screen.getByRole('region', { name: 'Training controls' }).querySelector('.atelier-readout') as HTMLElement;
+        const usePreset = (kind: string) => {
+            const prepared = PREPARED_PRESETS.find((entry) => entry.prepared.document.recipe.task.kind === kind)!.prepared;
+            usePlaygroundStore.setState({ access: { status: 'ready', prepared } });
+        };
+
+        it.each(['binary-classification', 'multiclass-classification'])('shows test loss and accuracy for %s', (kind) => {
+            usePreset(kind);
+            render(<App />);
+            expect(readout()).toHaveTextContent('Test loss—');
+            expect(readout()).toHaveTextContent('Test accuracy—');
+            act(() => useTrainingStore.setState({ latestEvaluation: fullEvaluation(2, 2, 1) }));
+            expect(readout()).toHaveTextContent('Test loss0.3000');
+            expect(readout()).toHaveTextContent('Test accuracy80.0%');
+            expect(readout()).not.toHaveTextContent('step');
+            expect(readout().closest('[aria-live], [role="status"], [role="alert"]')).toBeNull();
+            expect(readout().querySelector('[aria-live], [role="status"]')).toBeNull();
+        });
+
+        it('omits accuracy for regression', () => {
+            usePreset('regression');
+            render(<App />);
+            expect(readout()).toHaveTextContent('Test loss—');
+            act(() => useTrainingStore.setState({ latestEvaluation: fullEvaluation(2, 2, 1) }));
+            expect(readout()).toHaveTextContent('Test loss0.3000');
+            expect(readout()).not.toHaveTextContent('accuracy');
+        });
+
+        it('labels an evaluation that is behind the model with its step', () => {
+            useTrainingStore.setState({ latestEvaluation: fullEvaluation(1_200, 1_200, 8), latestLiveSignal: liveSignal(1_250, 1_250, 8) });
+            render(<App />);
+            expect(readout()).toHaveTextContent('at step 1,200');
+            act(() => useTrainingStore.setState({ latestEvaluation: fullEvaluation(1_250, 1_250, 8) }));
+            expect(readout()).not.toHaveTextContent('at step');
+        });
+    });
+
+    it('formats every evidence step for the locale and puts the basis on its own line', () => {
+        useTrainingStore.setState({ latestEvaluation: fullEvaluation(12_000, 12_000, 80), latestLiveSignal: liveSignal(13_500, 13_500, 90) });
+        const { container } = render(<App />);
+        const metrics = container.querySelector('.atelier-metrics')!.parentElement!;
+        expect(metrics).toHaveTextContent('Full evaluation at step 12,000.');
+        expect(metrics).toHaveTextContent('Batch signal at step 13,500');
+        expect(metrics.querySelector('.atelier-evaluation-basis')).toHaveTextContent(/^Current model is 1,500 steps ahead/);
+        act(() => useTrainingStore.setState({ latestLiveSignal: liveSignal(12_000, 12_000, 80) }));
+        expect(metrics.querySelector('.atelier-evaluation-basis')).toHaveTextContent('Evaluation matches the current step.');
+    });
+
+    it('places the active lesson panel before the workspace at 900px and below without remounting it', async () => {
+        const width = window.innerWidth;
+        const resize = async (next: number) => {
+            window.innerWidth = next;
+            await act(async () => {
+                window.dispatchEvent(new Event('resize'));
+                await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+            });
+        };
+        try {
+            window.innerWidth = 1440;
+            useLayoutStore.setState({ activeLessonId: 'lesson-regression-plane-baseline' });
+            const { container } = render(<App />);
+            const panel = await screen.findByRole('complementary', { name: 'Guided lesson mode' });
+            const follows = () => Boolean(panel.compareDocumentPosition(container.querySelector('.atelier-workspace')!) & Node.DOCUMENT_POSITION_PRECEDING);
+            expect(follows()).toBe(true);
+            const edit = screen.getByRole('button', { name: 'Edit layers' });
+            edit.focus();
+            await resize(900);
+            expect(follows()).toBe(false);
+            expect(screen.getByRole('complementary', { name: 'Guided lesson mode' })).toBe(panel);
+            expect(edit).toHaveFocus();
+            await resize(901);
+            expect(follows()).toBe(true);
+            expect(screen.getByRole('complementary', { name: 'Guided lesson mode' })).toBe(panel);
+        } finally {
+            window.innerWidth = width;
+            useLayoutStore.setState({ activeLessonId: null });
+        }
+    });
 });
