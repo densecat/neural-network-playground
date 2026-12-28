@@ -12,10 +12,6 @@ export const COLOR_BLUE: RGB = [59, 130, 246];   // #3b82f6
 export const COLOR_ORANGE: RGB = [249, 115, 22]; // #f97316
 export const COLOR_DARK: RGB = [60, 64, 84];     // midpoint for heatmaps (lighter than BG so 0.5 is visible)
 
-/** Hex strings for use in CSS / SVG. */
-export const HEX_BLUE = '#3b82f6';
-export const HEX_ORANGE = '#f97316';
-
 /**
  * Map a value in [0, 1] to the blue → dark → orange color scale.
  *
@@ -43,30 +39,6 @@ export function valueToColor(v: number, discretize = false): RGB {
         Math.round(COLOR_DARK[1] * (1 - p) + COLOR_ORANGE[1] * p),
         Math.round(COLOR_DARK[2] * (1 - p) + COLOR_ORANGE[2] * p),
     ];
-}
-
-/**
- * Write the color scale into an ImageData pixel buffer for a grid of values.
- *
- * @param values    Flat array of predictions (one per grid cell)
- * @param imageData Target ImageData (must have values.length pixels)
- * @param alpha     Alpha channel value (0–255)
- * @param discretize If true, snap to class colors
- */
-export function writeGridToImageData(
-    values: ArrayLike<number>,
-    imageData: ImageData,
-    alpha = 200,
-    discretize = false,
-): void {
-    for (let i = 0; i < values.length; i++) {
-        const [r, g, b] = valueToColor(values[i], discretize);
-        const idx = i * 4;
-        imageData.data[idx] = r;
-        imageData.data[idx + 1] = g;
-        imageData.data[idx + 2] = b;
-        imageData.data[idx + 3] = alpha;
-    }
 }
 
 /**
