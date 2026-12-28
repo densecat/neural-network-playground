@@ -17,23 +17,21 @@ import { useCallback, useEffect, useMemo, useRef, useState, memo, type CSSProper
 import { readPlotPalette, useThemeStore } from '../../store/theme.ts';
 import './networkAtelier.css';
 import './networkGraphFit.css';
-import { NetworkGraphFrame } from './NetworkGraphFrame.tsx';
+import { hexRgb, writeFieldColors } from './plotColors.ts';
+import { drawVisiblePlane, usePlotExtent } from './plotView.ts';
 import { useNetworkSelectionController, type NetworkSelectionController } from './useNetworkSelectionController.ts';
 import { useTrainingStore } from '../../store/useTrainingStore.ts';
 import { usePlaygroundStore } from '../../store/usePlaygroundStore.ts';
 import { useLayoutStore } from '../../store/useLayoutStore.ts';
 import { getActiveFeatures } from '@nn-playground/engine';
-import type { ActivationType, DatasetType, FeatureFlags, LayerStats } from '@nn-playground/engine';
-import { MAX_HIDDEN_LAYERS, writeNormalizedHeatmap } from '@nn-playground/shared';
+import type { ActivationType, FeatureFlags } from '@nn-playground/engine';
+import { MAX_HIDDEN_LAYERS } from '@nn-playground/shared';
 import { getFrameBuffer } from '../../worker/frameBuffer.ts';
 import { extractNeuronGrid, layerBiasOffset } from '../../worker/frameBufferLayout.ts';
-import { getDatasetTopologyHint } from '../../data/datasetInsights.ts';
 import { getLessonDefinition } from '../../lessons/lessonRegistry.ts';
 import {
     type EdgeRef,
-    type EdgeFilter,
     type FlatNetworkView,
-    type GraphViewMode,
     type NodeHealth,
     type NodePos,
     type NodeRef,
@@ -54,8 +52,8 @@ const MIN_LAYER_GAP = 120;
 const TIGHT_LAYER_GAP = 88;
 const MIN_NODE_GAP = 42;
 const PAD_X = 60;
-// Leaves room under the lowest node for the "more layers" cue.
-const PAD_Y = 48;
+// Half the largest click target, so the outermost nodes are never cut off.
+const PAD_Y = 52;
 /** Smallest node deriveNodeGeometry produces, and the space between two nodes. */
 const COMPACT_NODE_SIZE = 56;
 const NODE_SPACING = 8;
@@ -112,10 +110,13 @@ interface HeatmapTileProps {
     grid: ArrayLike<number>;
     gridSize: number;
     displaySize: number;
+    /** Half-width of the plane to show; see plotExtent. */
+    extent?: number;
 }
 
-export const HeatmapTile = memo(function HeatmapTile({ grid, gridSize, displaySize }: HeatmapTileProps) {
+export const HeatmapTile = memo(function HeatmapTile({ grid, gridSize, displaySize, extent = 1 }: HeatmapTileProps) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const theme = useThemeStore((state) => state.resolved);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -131,14 +132,17 @@ export const HeatmapTile = memo(function HeatmapTile({ grid, gridSize, displaySi
             canvas.height = backingSize;
         }
         const src = getSourceCanvas(gridSize);
-        writeNormalizedHeatmap(grid, src.imageData, 220);
+        let low = Infinity, high = -Infinity;
+        for (let i = 0; i < grid.length; i++) { low = Math.min(low, grid[i]); high = Math.max(high, grid[i]); }
+        void theme;
+        writeFieldColors(grid, src.imageData.data, hexRgb(readPlotPalette().background), [low, high]);
         src.ctx.putImageData(src.imageData, 0, 0);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, displaySize, displaySize);
-        ctx.drawImage(src.canvas, 0, 0, displaySize, displaySize);
-    }, [grid, gridSize, displaySize]);
+        drawVisiblePlane(ctx, src.canvas, extent, displaySize, displaySize);
+    }, [grid, gridSize, displaySize, extent, theme]);
 
     return (
         <canvas
@@ -177,30 +181,6 @@ function toFixedLabel(value: number | null | undefined, digits = 4): string {
 
 function featureLabel(feature: { label?: string; id?: string }, fallbackIndex: number): string {
     return feature.label ?? feature.id ?? `x${fallbackIndex + 1}`;
-}
-
-export function formatArchitectureStory(
-    inputLabels: readonly string[],
-    hiddenLayers: readonly number[],
-    outputSize = 1,
-    outputActivation: ActivationType = 'linear',
-): string {
-    const inputStory = inputLabels.length > 0 ? inputLabels.join(', ') : 'inputs';
-    const hiddenStory = hiddenLayers.map((count) => `[${count}]`).join(' -> ');
-    const safeOutputSize = Number.isFinite(outputSize) ? Math.max(1, Math.floor(outputSize)) : 1;
-    const outputStory = safeOutputSize === 1
-        ? hiddenStory ? '1 output' : `1 output (${outputActivation})`
-        : `${safeOutputSize} outputs (${outputActivation})`;
-    if (!hiddenStory) return `${inputStory} -> ${outputStory}`;
-    return `${inputStory} -> ${hiddenStory} -> ${outputStory}`;
-}
-
-export function getCapacityLabel(hiddenLayers: readonly number[]): string {
-    const totalNeurons = hiddenLayers.reduce((sum, count) => sum + count, 0);
-    if (hiddenLayers.length === 0) return 'Linear model';
-    if (hiddenLayers.length === 1 && hiddenLayers[0] <= 4) return 'Low capacity';
-    if (totalNeurons > 32) return 'Overfit risk';
-    return 'Moderate capacity';
 }
 
 function formatHiddenLayerSummary(hiddenLayers: readonly number[]): string {
@@ -278,14 +258,6 @@ export function computeChangedEdgeKeys(
     return new Set(deltas.slice(0, take).map((item) => item.key));
 }
 
-function getLayerStatsHint(layerStats: readonly LayerStats[] | null): string | null {
-    if (!layerStats?.length) return null;
-    if (layerStats.some((stats) => stats.meanAbsGradient > 0 && stats.meanAbsGradient < 0.0001)) {
-        return 'Some gradients are nearly flat; topology changes may help learning move again.';
-    }
-    return null;
-}
-
 /** Standalone compatibility path; App supplies its one shared controller. */
 export function NetworkGraphCanvas({ controller }: { readonly controller?: NetworkSelectionController }) {
     return controller ? <NetworkGraphCanvasView controller={controller} /> : <LocalNetworkGraphCanvas />;
@@ -316,19 +288,18 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
     const outputActivation = compiled?.task.outputActivation ?? 'sigmoid';
     const features = compiled?.features ?? EMPTY_FEATURES;
     const activation = compiled?.network.activation ?? 'tanh';
-    const dataset = compiled?.data.dataset ?? 'circle';
     const paramsVersion = useTrainingStore((s) => s.paramsVersion);
     const neuronGridsVersion = useTrainingStore((s) => s.neuronGridsVersion);
     const generation = useTrainingStore((s) => s.evidenceGenerationId);
-    const layerStatsVersion = useTrainingStore((s) => s.layerStatsVersion);
     const activeLessonId = useLayoutStore((s) => s.activeLessonId);
     const activeLessonStepIndex = useLayoutStore((s) => s.activeLessonStepIndex);
 
     const [tooltip, setTooltip] = useState<TooltipData | null>(null);
     const [hoveredEdge, setHoveredEdge] = useState<EdgeRef | null>(null);
     const [hoveredNode, setHoveredNode] = useState<NodeRef | null>(null);
-    const [edgeFilter, setEdgeFilter] = useState<EdgeFilter>('all');
-    const [viewMode, setViewMode] = useState<GraphViewMode>('weights');
+    const edgeFilter = useLayoutStore((s) => s.edgeFilter);
+    const viewMode = useLayoutStore((s) => s.graphView);
+    const extent = usePlotExtent();
     const [viewport, setViewport] = useState<Viewport>({ zoom: 1, panX: 0, panY: 0 });
     const zoomRef = useRef(viewport.zoom);
     zoomRef.current = viewport.zoom;
@@ -341,15 +312,6 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
         [activeFeatures],
     );
     const inputSize = activeFeatures.length;
-    const architectureStory = useMemo(
-        () => formatArchitectureStory(activeFeatureLabels, hiddenLayers, outputSize, outputActivation),
-        [activeFeatureLabels, hiddenLayers, outputActivation, outputSize],
-    );
-    const capacityLabel = useMemo(() => getCapacityLabel(hiddenLayers), [hiddenLayers]);
-    const datasetTopologyHint = useMemo(
-        () => getDatasetTopologyHint(dataset as DatasetType, hiddenLayers),
-        [dataset, hiddenLayers],
-    );
     const activeLessonStep = useMemo(() => {
         if (!activeLessonId || activeLessonStepIndex == null) return null;
         const lesson = getLessonDefinition(activeLessonId);
@@ -438,9 +400,9 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
 
     const layerLabels = useMemo(() => {
         return layers.map((_, idx) => {
-            if (idx === 0) return 'Input';
+            if (idx === 0) return 'Inputs';
             if (idx === layers.length - 1) return 'Output';
-            return `Hidden ${idx}`;
+            return `${layers[idx]} neuron${layers[idx] === 1 ? '' : 's'}`;
         });
     }, [layers]);
 
@@ -521,12 +483,6 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
         }
         return activations;
     }, [neuronGridsVersion, getNeuronGridIndex, layers, neuronGrids]);
-
-    const layerStats = useMemo<readonly LayerStats[] | null>(() => {
-        void layerStatsVersion;
-        return getFrameBuffer().layerStats ?? null;
-    }, [layerStatsVersion]);
-    const layerStatsHint = useMemo(() => getLayerStatsHint(layerStats), [layerStats]);
 
     // Set once the person pans or zooms; until then the view follows the plot.
     const viewAdjustedRef = useRef(false);
@@ -656,7 +612,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
             changedEdgeKeys,
             nodeActivationByKey,
         });
-        paintNodes(ctx, nodePositions, flat, { nodeHealthByKey, geometry, selectedNode: controller.selectedNode, palette });
+        paintNodes(ctx, nodePositions, flat, { nodeHealthByKey: viewMode === 'activations' ? nodeHealthByKey : undefined, geometry, selectedNode: controller.selectedNode, palette });
         ctx.restore();
     }, [
         palette,
@@ -868,6 +824,9 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
     // Vertical swipes keep scrolling the page unless the graph itself has
     // somewhere to go vertically.
     const fitsVertically = canvasHeight * viewport.zoom <= containerSize.height + 1;
+    const fitZoom = clampZoom(Math.min(containerSize.width / canvasWidth, containerSize.height / canvasHeight, 1));
+    // The whole network is usually in view, and then there is nothing to zoom or refit.
+    const showZoom = measured && (moreLeft || moreRight || !fitsVertically || Math.abs(viewport.zoom - fitZoom) > 0.001);
 
     const accessibilitySummary = useMemo(() => {
         const outputLabel = `${outputLayerSize} output${outputLayerSize === 1 ? '' : 's'}`;
@@ -937,7 +896,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
                             pointerEvents: 'none',
                         }}
                     >
-                        <HeatmapTile grid={tile.entry.grid} gridSize={tile.entry.gridSize} displaySize={2 * scaledR} />
+                        <HeatmapTile grid={tile.entry.grid} gridSize={tile.entry.gridSize} displaySize={2 * scaledR} extent={extent} />
                     </div>
                 );
             })}
@@ -978,6 +937,12 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
                     >{layerIdx === 0 ? <span aria-hidden="true">{activeFeatureLabels[nodeIdx]}</span> : unavailable && <span aria-hidden="true">—</span>}</button>;
                 }))}
             </div>
+
+            {showZoom && <div className="network-graph-controls" role="group" aria-label="Graph view controls">
+                <button type="button" aria-label="Zoom out graph" onClick={() => zoomGraph(-1)}>−</button>
+                <button type="button" aria-label="Zoom in graph" onClick={() => zoomGraph(1)}>+</button>
+                <button type="button" aria-label="Fit graph to view" onClick={resetView}>Fit</button>
+            </div>}
 
             {(moreLeft || moreRight) && (
                 <div className="network-graph-more">
@@ -1027,23 +992,15 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
     );
 
     return (
-        <NetworkGraphFrame
-            story={architectureStory} capacity={capacityLabel}
-            datasetHint={datasetTopologyHint} healthHint={layerStatsHint}
-            lesson={networkLessonStep?.body}
-            zoom={viewport.zoom} onZoomOut={() => zoomGraph(-1)} onZoomIn={() => zoomGraph(1)} onFit={resetView}
-            viewMode={viewMode} onViewMode={setViewMode} edgeFilter={edgeFilter} onEdgeFilter={setEdgeFilter}
-        >
             <div className="network-graph-container" style={{ '--graph-plot-min': `${plotMinHeight}px` } as CSSProperties}>
                 <div className="network-graph-layer-labels" aria-hidden="true">
                     {layerLabels.map((label, layerIdx) => (
-                        <span key={label} style={{ left: layerPositions[layerIdx] * viewport.zoom + viewport.panX }}>
+                        <span key={layerIdx} style={{ left: layerPositions[layerIdx] * viewport.zoom + viewport.panX }}>
                             {label}
                         </span>
                     ))}
                 </div>
                 {plot}
             </div>
-        </NetworkGraphFrame>
     );
 }

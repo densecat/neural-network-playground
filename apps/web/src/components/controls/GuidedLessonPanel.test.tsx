@@ -46,10 +46,7 @@ function mockCompactLessonDrawer(matches: boolean) {
 
 function resetLayout() {
     useLayoutStore.setState({
-        destination: 'lessons', workspaceTab: 'setup', setupTab: 'dataset',
-
-        audienceMode: 'explore',
-
+        destination: 'lessons', lab: 'setup', setupTab: 'dataset',
         activeLessonId: null,
         activeLessonStepIndex: null,
     });
@@ -147,7 +144,7 @@ describe('GuidedLessonPanel', () => {
         expect(useLayoutStore.getState()).toMatchObject({
             activeLessonId: 'lesson-xor-hidden-layers',
             activeLessonStepIndex: 0,
-            workspaceTab: 'setup', setupTab: 'dataset',
+            lab: 'setup', setupTab: 'dataset',
 
         });
         expect(screen.getByText('Step 1 of 4')).toBeInTheDocument();
@@ -223,7 +220,7 @@ describe('GuidedLessonPanel', () => {
         expect(onHighlightChange).toHaveBeenLastCalledWith('network');
         expect(useLayoutStore.getState()).toMatchObject({
             activeLessonStepIndex: 1,
-            workspaceTab: 'setup', setupTab: 'network',
+            lab: 'setup', setupTab: 'network',
 
         });
 
@@ -233,7 +230,7 @@ describe('GuidedLessonPanel', () => {
 
         await user.click(screen.getByRole('button', { name: 'Next lesson step' }));
         expect(onHighlightChange).toHaveBeenLastCalledWith('transport');
-        expect(useLayoutStore.getState()).toMatchObject({ workspaceTab: 'results', resultsTab: 'boundary' });
+        expect(useLayoutStore.getState()).toMatchObject({ lab: null });
 
         await user.click(screen.getByRole('button', { name: 'Finish guided lesson' }));
         expect(onHighlightChange).toHaveBeenLastCalledWith(null);
@@ -244,12 +241,9 @@ describe('GuidedLessonPanel', () => {
         expect(screen.getByRole('button', { name: 'Start lesson and reset' })).toBeInTheDocument();
     });
 
-    it('opens Boundary for a boundary observation when Loss was persisted', async () => {
+    it('returns to Play for a boundary observation when Numbers was open', async () => {
         const user = userEvent.setup();
-        useLayoutStore.setState({
-
-            resultsTab: 'learning',
-        });
+        useLayoutStore.setState({ lab: 'numbers' });
         render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
         await chooseXorLesson(user);
 
@@ -259,22 +253,16 @@ describe('GuidedLessonPanel', () => {
         await user.click(screen.getByRole('button', { name: 'Next lesson step' }));
         await user.click(screen.getByRole('button', { name: 'Next lesson step' }));
 
-        expect(useLayoutStore.getState()).toMatchObject({
-
-            resultsTab: 'boundary',
-        });
+        expect(useLayoutStore.getState()).toMatchObject({ destination: 'playground', lab: null });
         expect(screen.getByText(
-            'Select Step once, then watch the XOR decision boundary update in Results → Boundary.',
+            'Select Step once, then watch the XOR decision boundary update in What it believes.',
         )).toBeVisible();
         expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
     });
 
-    it('opens Loss for a loss observation when Boundary was persisted', async () => {
+    it('opens Numbers for a loss observation when the Lab was closed', async () => {
         const user = userEvent.setup();
-        useLayoutStore.setState({
-
-            resultsTab: 'boundary',
-        });
+        useLayoutStore.setState({ lab: null });
         render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
 
         await user.selectOptions(
@@ -285,18 +273,15 @@ describe('GuidedLessonPanel', () => {
         await screen.findByText('Step 1 of 4');
         await user.click(screen.getByRole('button', { name: 'Next lesson step' }));
 
-        expect(useLayoutStore.getState()).toMatchObject({
-
-            resultsTab: 'learning',
-        });
+        expect(useLayoutStore.getState()).toMatchObject({ destination: 'playground', lab: 'numbers' });
         expect(screen.getByText(
-            'Select Step once, then compare the new and previous points in Results → Learning.',
+            'Select Step once, then compare the new and previous points in Lab → Numbers.',
         )).toBeVisible();
         expect(screen.queryByText('Done')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Next lesson step' })).toBeEnabled();
     });
 
-    it('returns an edit-reset-compare action to Build Hyperparameters and preselects Loss', async () => {
+    it('opens Setup at Training for an edit-and-compare action', async () => {
         const user = userEvent.setup();
         render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
 
@@ -308,17 +293,11 @@ describe('GuidedLessonPanel', () => {
         await screen.findByText('Step 1 of 4');
         await user.click(screen.getByRole('button', { name: 'Next lesson step' }));
         await user.click(screen.getByRole('button', { name: 'Next lesson step' }));
-        act(() => useLayoutStore.getState().setResultsTab('boundary'));
         await user.click(screen.getByRole('button', { name: 'Next lesson step' }));
 
-        expect(useLayoutStore.getState()).toMatchObject({
-
-            workspaceTab: 'setup', setupTab: 'training',
-
-            resultsTab: 'learning',
-        });
+        expect(useLayoutStore.getState()).toMatchObject({ lab: 'setup', setupTab: 'training' });
         expect(screen.getByText(
-            'Change Penalty, select Apply changes, open Results → Learning, run training, then compare the train/test gap in Results → Learning.',
+            'Change Penalty, select Apply changes, run training, then compare the train/test gap in Lab → Numbers.',
         )).toBeVisible();
         expect(screen.queryByText('Done')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
@@ -347,7 +326,7 @@ describe('GuidedLessonPanel', () => {
 
         expect(screen.getByText('Try this')).toBeVisible();
         expect(screen.getByText(
-            'Select Step once, then compare the new and previous points in Results → Learning.',
+            'Select Step once, then compare the new and previous points in Lab → Numbers.',
         )).toBeVisible();
         expect(screen.queryByText('Done')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
@@ -421,25 +400,25 @@ describe('GuidedLessonPanel', () => {
         await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
         await screen.findByText('Step 1 of 4');
         await user.click(screen.getByRole('button', { name: 'Next lesson step' }));
-        expect(useLayoutStore.getState().workspaceTab).toBe('results');
+        expect(useLayoutStore.getState().lab).toBe('numbers');
         await user.click(screen.getByRole('button', { name: 'Next lesson step' }));
 
         expect(screen.getByText('Keep the model fixed')).toBeVisible();
         expect(screen.getByText(
-            'Select Setup → Network, then check that the hidden-layer topology is unchanged.',
+            'Open Lab → Setup, then check that the hidden-layer topology is unchanged.',
         )).toBeVisible();
         expect(screen.getByText('Done')).toBeInTheDocument();
-        expect(useLayoutStore.getState().workspaceTab).toBe('setup');
+        expect(useLayoutStore.getState().lab).toBe('setup');
         expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
         expect(screen.getByRole('button', { name: 'Next lesson step' })).toBeEnabled();
 
-        act(() => useLayoutStore.getState().navigate('playground','setup'));
+        act(() => useLayoutStore.getState().openSetup('network'));
         expect(await screen.findByText('Done')).toBeVisible();
         expect(screen.getByText('Keep the model fixed')).toBeVisible();
         expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
         expect(screen.getByRole('button', { name: 'Next lesson step' })).toBeEnabled();
 
-        act(() => useLayoutStore.getState().navigate('playground', 'results'));
+        act(() => useLayoutStore.getState().openLab('numbers'));
         await waitFor(() => expect(screen.queryByText('Done')).not.toBeInTheDocument());
         expect(screen.getByText('Keep the model fixed')).toBeVisible();
     });
@@ -461,9 +440,8 @@ describe('GuidedLessonPanel', () => {
         expect(screen.getByRole('button', { name: 'Next lesson step' })).toBeEnabled();
     });
 
-    it('opens a hidden Beginner lesson target without changing audience mode', async () => {
+    it('opens the Setup part that a lesson starts in', async () => {
         const user = userEvent.setup();
-        useLayoutStore.setState({ audienceMode: 'beginner',  });
         render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
 
         await user.selectOptions(
@@ -474,8 +452,7 @@ describe('GuidedLessonPanel', () => {
 
         await waitFor(() => {
             expect(useLayoutStore.getState()).toMatchObject({
-                workspaceTab: 'setup', setupTab: 'network',
-                audienceMode: 'beginner',
+                lab: 'setup', setupTab: 'network',
             });
         });
     });
@@ -581,7 +558,7 @@ describe('GuidedLessonPanel', () => {
         const target = getLessonRecipe(lesson);
         const deferred = deferApplyCompletion(originalApplyRecipe);
         usePlaygroundStore.setState({ applyRecipe: deferred.applyRecipe });
-        useLayoutStore.setState({ destination: 'lessons', workspaceTab: 'results', setupTab: 'network' });
+        useLayoutStore.setState({ destination: 'lessons', lab: 'numbers', setupTab: 'network' });
 
         const { container } = render(
             <GuidedLessonPanel onReset={onReset} onHighlightChange={onHighlightChange} />,
@@ -601,7 +578,7 @@ describe('GuidedLessonPanel', () => {
         expect(useLayoutStore.getState()).toMatchObject({
             activeLessonId: null,
             activeLessonStepIndex: null,
-            destination: 'lessons', workspaceTab: 'results', setupTab: 'network',
+            destination: 'lessons', lab: 'numbers', setupTab: 'network',
         });
         expect(container.querySelector('.guided-lesson')).not.toHaveClass('guided-lesson--active');
 
@@ -618,7 +595,7 @@ describe('GuidedLessonPanel', () => {
         expect(useLayoutStore.getState()).toMatchObject({
             activeLessonId: lesson.id,
             activeLessonStepIndex: 0,
-            workspaceTab: 'setup', setupTab: 'dataset',
+            lab: 'setup', setupTab: 'dataset',
 
         });
         expect(container.querySelector('.guided-lesson')).toHaveClass('guided-lesson--active');
@@ -804,7 +781,7 @@ describe('GuidedLessonPanel', () => {
                 issues: [{ code: 'invalid-field' as const, path: 'recipe', message: 'Deliberate failure' }],
             })),
         });
-        useLayoutStore.setState({ destination: 'lessons', workspaceTab: 'results', setupTab: 'network' });
+        useLayoutStore.setState({ destination: 'lessons', lab: 'numbers', setupTab: 'network' });
 
         const { container, rerender } = render(
             <GuidedLessonPanel onReset={onReset} onHighlightChange={onHighlightChange} />,
@@ -825,7 +802,7 @@ describe('GuidedLessonPanel', () => {
         expect(useLayoutStore.getState()).toMatchObject({
             activeLessonId: null,
             activeLessonStepIndex: null,
-            destination: 'lessons', workspaceTab: 'results', setupTab: 'network',
+            destination: 'lessons', lab: 'numbers', setupTab: 'network',
         });
         expect(container.querySelector('.guided-lesson')).not.toHaveClass('guided-lesson--active');
 

@@ -80,18 +80,6 @@ describe('RunHistoryPanel V2 evidence memory', () => {
         expect(workerApi.captureRunArtifact).not.toHaveBeenCalled();
     });
 
-    it('focuses the run name only when explicitly requested', () => {
-        const { rerender } = render(<RunHistoryPanel />);
-        const input = screen.getByRole('textbox', { name: 'Run name' });
-        expect(input).not.toHaveFocus();
-        rerender(<RunHistoryPanel saveFocusRequest={1} />);
-        expect(input).toHaveFocus();
-        const save = screen.getByRole('button', { name: 'Save current run' });
-        save.focus();
-        rerender(<RunHistoryPanel saveFocusRequest={1} />);
-        expect(save).toHaveFocus();
-    });
-
     it('downloads recorded evaluations and distinctly labelled batch trends from the saved JSON', async () => {
         const stored = makeSavedRunRecord(currentPreparedForTest()!, IDS[0], 'CSV fixture');
         const evaluation = stored.snapshot.evaluation;

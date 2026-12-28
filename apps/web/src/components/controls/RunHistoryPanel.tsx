@@ -76,7 +76,6 @@ function RejectedRecord({ record }: { record: RejectedExperimentRunRecordV2 }) {
 
 interface Props {
     saveController?: SaveCurrentRunController;
-    saveFocusRequest?: number;
     onTryVariation?: (record: ExperimentRunRecordV2) => void;
     variationDisabled?: boolean;
 }
@@ -90,7 +89,7 @@ function StandaloneRunHistory(props: Omit<Props, 'saveController'>) {
     const saveController = useSaveCurrentRun();
     return <RunHistoryContent saveController={saveController} {...props} />;
 }
-function RunHistoryContent({ saveController, saveFocusRequest, onTryVariation, variationDisabled }: Props & { saveController: SaveCurrentRunController }) {
+function RunHistoryContent({ saveController, onTryVariation, variationDisabled }: Props & { saveController: SaveCurrentRunController }) {
     const hydrationStatus = useExperimentMemoryStore((state) => state.hydrationStatus);
     const records = useExperimentMemoryStore((state) => state.records);
     const rejectedRecords = useExperimentMemoryStore((state) => state.rejectedRecords);
@@ -109,8 +108,6 @@ function RunHistoryContent({ saveController, saveFocusRequest, onTryVariation, v
     const replaceDocument = usePlaygroundStore((state) => state.replaceDocument);
     const saving = saveController.busy;
     const [actionError, setActionError] = useState<string | null>(null);
-    const runNameRef = useRef<HTMLInputElement>(null);
-    const lastSaveFocus = useRef(0);
     const compareButtonRef = useRef<HTMLButtonElement>(null);
     const comparisonTrigger = useRef<HTMLButtonElement | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
@@ -174,16 +171,6 @@ function RunHistoryContent({ saveController, saveFocusRequest, onTryVariation, v
         }
     }, [comparing]);
 
-    useLayoutEffect(() => {
-        if (!saveFocusRequest || saveFocusRequest === lastSaveFocus.current) return;
-        if (comparing) {
-            setComparing(false);
-            return;
-        }
-        lastSaveFocus.current = saveFocusRequest;
-        runNameRef.current?.focus();
-    }, [comparing, saveFocusRequest]);
-
     function openComparison(trigger: HTMLButtonElement, variationPair?: { current: string; baseline: string }) {
         const nodes = Array.from(listRef.current?.querySelectorAll<HTMLElement>('.saved-table-scroll') ?? []);
         let ancestor: HTMLElement | null = listRef.current;
@@ -226,7 +213,6 @@ function RunHistoryContent({ saveController, saveFocusRequest, onTryVariation, v
     return (
         <div className="run-history-panel saved-runs">
             <div ref={listRef} hidden={comparing && selectedComparisonRecords.length === 2}>
-            <h2 className="saved-sr-only">Saved runs</h2>
             <p>A notebook of your experiments, stored in this browser. {records.length} / 20 saved runs.</p>
             <p id={savedRecipeEffectsId}>Saved evidence includes a recipe and full evaluation, without trained parameters. Applying a recipe starts a fresh model.</p>
             {(persistenceError || pendingSave) && (
@@ -269,7 +255,6 @@ function RunHistoryContent({ saveController, saveFocusRequest, onTryVariation, v
             <label style={{ display: 'grid', gap: 4, marginBottom: 8 }}>
                 <span>Run name</span>
                 <input
-                    ref={runNameRef}
                     type="text"
                     value={runTitle}
                     onChange={(event) => setRunTitle(event.currentTarget.value)}

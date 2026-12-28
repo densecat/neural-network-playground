@@ -120,7 +120,7 @@ describe('TrainingExplanationPanel', () => {
     it('focuses the selected action target when an action button is clicked', async () => {
         const user = userEvent.setup();
         useTrainingStore.setState({ pauseReason: 'diverged' });
-        document.body.innerHTML = '<nav class="atelier-setup-tabs"><button aria-current="page" id="setup-training">Training</button></nav>';
+        document.body.innerHTML = '<h2 id="setup-training" tabindex="-1">Training</h2>';
         const host = document.createElement('div');
         document.body.append(host);
 
@@ -128,7 +128,7 @@ describe('TrainingExplanationPanel', () => {
 
         await user.click(screen.getByRole('button', { name: 'Tune learning rate & clipping' }));
 
-        expect(useLayoutStore.getState().workspaceTab).toBe('setup');
+        expect(useLayoutStore.getState().lab).toBe('setup');
         expect(useLayoutStore.getState().setupTab).toBe('training');
         await waitFor(() => {
             expect(document.activeElement).toBe(document.getElementById('setup-training'));
@@ -139,7 +139,7 @@ describe('TrainingExplanationPanel', () => {
         const user = userEvent.setup();
         const keydownEvents: string[] = [];
         useTrainingStore.setState({ pauseReason: 'diverged' });
-        document.body.innerHTML = '<div aria-label="Results views"><button aria-selected="true" id="learning-results">Learning</button></div>';
+        document.body.innerHTML = '<h2 id="lab-loss" tabindex="-1">Learning progress</h2>';
         const host = document.createElement('div');
         document.body.append(host);
 
@@ -154,10 +154,9 @@ describe('TrainingExplanationPanel', () => {
         action.focus();
         await user.keyboard('{Enter}');
 
-        expect(useLayoutStore.getState().workspaceTab).toBe('results');
-        expect(useLayoutStore.getState().resultsTab).toBe('learning');
+        expect(useLayoutStore.getState().lab).toBe('numbers');
         await waitFor(() => {
-            expect(document.activeElement).toBe(document.getElementById('learning-results'));
+            expect(document.activeElement).toBe(document.getElementById('lab-loss'));
         });
         expect(keydownEvents).toEqual([]);
     });

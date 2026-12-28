@@ -54,7 +54,7 @@ function hasEvidenceAfterLessonStart(
 function isLessonCompletionSatisfied(
     rule: LessonCompletionRule,
     state: {
-        workspaceTab: string;
+        lab: string | null;
         setupTab: string;
         destination: string;
         currentModel: LessonModelIdentity | null;
@@ -68,7 +68,7 @@ function isLessonCompletionSatisfied(
                 && state.currentModel.step >= rule.step;
         }
         case 'setup-tab-is':
-            return state.destination === 'playground' && state.workspaceTab === 'setup' && state.setupTab === rule.tab;
+            return state.destination === 'playground' && state.lab === 'setup' && state.setupTab === rule.tab;
     }
 }
 
@@ -102,7 +102,7 @@ export const GuidedLessonPanel = memo(function GuidedLessonPanel({
     const applyRecipe = usePlaygroundStore((s) => s.applyRecipe);
     const currentModel = useTrainingStore((s) => s.latestLiveSignal?.model ?? null);
     const destination = useLayoutStore((s) => s.destination);
-    const workspaceTab = useLayoutStore((s) => s.workspaceTab);
+    const lab = useLayoutStore((s) => s.lab);
     const setupTab = useLayoutStore((s) => s.setupTab);
     const setActiveLessonStep = useLayoutStore((s) => s.setActiveLessonStep);
     const clearActiveLessonStep = useLayoutStore((s) => s.clearActiveLessonStep);
@@ -116,7 +116,7 @@ export const GuidedLessonPanel = memo(function GuidedLessonPanel({
     const showLibrary = destination === 'lessons' || !activeStep;
     const completionSatisfied = activeStep?.completion
         ? isLessonCompletionSatisfied(activeStep.completion, {
-            destination, workspaceTab, setupTab,
+            destination, lab, setupTab,
             currentModel,
             activationModel: activationModel.current,
         })
@@ -132,9 +132,10 @@ export const GuidedLessonPanel = memo(function GuidedLessonPanel({
     const focusStep = useCallback(
         (step: LessonStep) => {
             const layout = useLayoutStore.getState();
-            if (step.evidenceView) layout.setResultsTab(step.evidenceView === 'loss' ? 'learning' : step.evidenceView === 'confusion' ? 'errors' : 'boundary');
             if (step.tab) layout.openSetup(step.tab === 'hyperparams' ? 'training' : step.tab === 'data' ? 'dataset' : 'network');
-            else layout.navigate('playground', step.evidenceView === 'inspection' ? 'inspect' : 'results');
+            else if (step.evidenceView === 'inspection') layout.openLab('hood');
+            else if (step.evidenceView === 'loss' || step.evidenceView === 'confusion') layout.openLab('numbers');
+            else layout.closeLab();
             onHighlightChange?.(step.target);
         },
         [onHighlightChange],

@@ -5,33 +5,24 @@ import { focusExplanationActionTarget } from './explanationActionFocus.ts';
 describe('explanation navigation and focus', () => {
     beforeEach(() => {
         localStorage.clear(); document.body.innerHTML = '';
-        useLayoutStore.setState({destination:'playground',workspaceTab:'network',setupTab:'dataset',resultsTab:'boundary',inspectTab:'trace',audienceMode:'explore',exportRequest:null});
+        useLayoutStore.setState({ destination: 'lessons', lab: null, setupTab: 'dataset' });
     });
-    it.each([['presets','dataset'],['data','dataset'],['features','network'],['network','network'],['hyperparams','training']] as const)('opens %s in the shared %s draft editor and focuses its selected section', (target,tab) => {
-        document.body.innerHTML = '<nav class="atelier-setup-tabs"><button aria-current="page">Selected setup section</button></nav>';
-        focusExplanationActionTarget(target,{scheduleFocus:fn=>fn()});
-        expect(useLayoutStore.getState()).toMatchObject({destination:'playground',workspaceTab:'setup',setupTab:tab});
+    it.each([['presets', 'dataset'], ['data', 'dataset'], ['features', 'network'], ['network', 'network'], ['hyperparams', 'training']] as const)('opens %s in the %s part of Setup and focuses its heading', (target, part) => {
+        document.body.innerHTML = `<h2 id="setup-${part}" tabindex="-1">Part</h2>`;
+        focusExplanationActionTarget(target, { scheduleFocus: (focus) => focus() });
+        expect(useLayoutStore.getState()).toMatchObject({ destination: 'playground', lab: 'setup', setupTab: part });
+        expect(document.activeElement).toBe(document.querySelector('h2'));
+    });
+    it.each(['loss', 'confusion', 'boundary'] as const)('opens %s in Numbers and focuses its heading', (target) => {
+        document.body.innerHTML = `<h2 id="lab-${target}" tabindex="-1">Evidence</h2>`;
+        focusExplanationActionTarget(target, { scheduleFocus: (focus) => focus() });
+        expect(useLayoutStore.getState()).toMatchObject({ destination: 'playground', lab: 'numbers' });
+        expect(document.activeElement).toBe(document.querySelector('h2'));
+    });
+    it.each([['inspection', 'hood'], ['config', 'code'], ['code', 'code'], ['history', 'saved']] as const)('opens %s in the %s section and focuses its tab', (target, section) => {
+        document.body.innerHTML = `<button id="lab-tab-${section}">Section</button>`;
+        focusExplanationActionTarget(target, { scheduleFocus: (focus) => focus() });
+        expect(useLayoutStore.getState()).toMatchObject({ destination: 'playground', lab: section });
         expect(document.activeElement).toBe(document.querySelector('button'));
-    });
-    it.each([['loss','learning'],['confusion','errors'],['boundary','boundary']] as const)('opens %s in Results and focuses its active tab', (target,tab) => {
-        document.body.innerHTML = '<div aria-label="Results views"><button aria-selected="true">Evidence tab</button></div>';
-        focusExplanationActionTarget(target,{scheduleFocus:fn=>fn()});
-        expect(useLayoutStore.getState()).toMatchObject({workspaceTab:'results',resultsTab:tab});
-        expect(document.activeElement).toBe(document.querySelector('button'));
-    });
-    it('opens Inspect with More guidance without changing explanation density', () => {
-        useLayoutStore.setState({audienceMode:'beginner'});
-        document.body.innerHTML='<button id="workspace-tab-inspect">Inspect</button>';
-        focusExplanationActionTarget('inspection',{scheduleFocus:fn=>fn()});
-        expect(useLayoutStore.getState()).toMatchObject({workspaceTab:'inspect',audienceMode:'beginner'});
-        expect(document.activeElement).toBe(document.querySelector('button'));
-    });
-    it.each([['config','setup'],['code','code']] as const)('opens the %s utility without discarding the workspace selection', (target,mode) => {
-        focusExplanationActionTarget(target,{scheduleFocus:fn=>fn()});
-        expect(useLayoutStore.getState()).toMatchObject({workspaceTab:'network',exportRequest:{mode}});
-    });
-    it('opens Saved runs for a history action', () => {
-        focusExplanationActionTarget('history',{scheduleFocus:fn=>fn()});
-        expect(useLayoutStore.getState().destination).toBe('saved-runs');
     });
 });

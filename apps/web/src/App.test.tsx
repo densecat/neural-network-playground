@@ -164,28 +164,28 @@ describe('App accessibility shell', () => {
         });
 
         useLayoutStore.setState({
-            destination:'playground',workspaceTab:'network',setupTab:'dataset',resultsTab:'boundary',inspectTab:'trace',
-
-            audienceMode: 'explore',
-
+            destination: 'playground', lab: null, setupTab: 'dataset', setupRequest: 0, inspectTab: 'trace',
         });
+        // Wide enough for the dots, the network and the prediction side by side.
+        window.innerWidth = 1440;
+        window.innerHeight = 900;
     });
 
-    it('uses the effective Prediction tab for regression demand after a task change', async () => {
-        useLayoutStore.setState({ workspaceTab: 'results', resultsTab: 'errors' });
+    it('drops the confusion matrix and its demand when the task becomes regression', async () => {
+        useLayoutStore.setState({ lab: 'numbers' });
         render(<App />);
         expect(usePlaygroundStore.getState().demand).toMatchObject({ needConfusionMatrix: true, needDecisionBoundary: true });
-        expect(await screen.findByLabelText('Boundary paint')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Errors & confusion' })).toBeInTheDocument();
         const prepared = PREPARED_PRESETS.find((entry) => entry.id === 'regression-plane')!.prepared;
         act(() => usePlaygroundStore.setState({ access: { status: 'ready', prepared } }));
-        expect(screen.getByRole('tab', { name: 'Prediction', selected: true })).toBeInTheDocument();
-        expect(await screen.findByLabelText('Boundary paint')).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Errors & confusion' })).not.toBeInTheDocument();
+        expect(screen.getByLabelText('Boundary paint')).toBeInTheDocument();
         expect(usePlaygroundStore.getState().demand).toMatchObject({ needDecisionBoundary: true, needConfusionMatrix: false });
     });
 
     it('recovers a healthy workspace through navigation after a view fails', async () => {
         inspectionFailure.active = true;
-        useLayoutStore.setState({ workspaceTab: 'inspect' });
+        useLayoutStore.setState({ lab: 'hood' });
         useTrainingStore.setState({ status: 'running', latestLiveSignal: liveSignal(20, 20, 1) });
         const error = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
@@ -200,7 +200,7 @@ describe('App accessibility shell', () => {
         } finally { error.mockRestore(); }
     });
 
-    it('commits worker frames only to mounted evidence and transport', async () => {
+    it('commits worker frames only to mounted evidence and the training controls', async () => {
         useTrainingStore.setState({ status: 'running' });
         render(<App />);
         const stream = (after: number) => {
@@ -220,7 +220,10 @@ describe('App accessibility shell', () => {
         expect(graphCommit).toHaveBeenCalledTimes(6);
         expect(shellCommit).not.toHaveBeenCalled();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Saved runs' }));
+        window.innerWidth = 1000;
+        act(() => { window.dispatchEvent(new Event('resize')); });
+        fireEvent.click(screen.getByRole('button', { name: 'Lab' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Saved' }));
         await screen.findByText('RunHistory');
         shellCommit.mockClear();
         graphCommit.mockClear();
@@ -234,7 +237,6 @@ describe('App accessibility shell', () => {
         useTrainingStore.setState({ datasetStatus: 'loading', trainPoints: [], testPoints: [], evidenceGenerationId: null });
         const { container } = render(<App />);
         const play = screen.getByRole('button', { name: 'Play training' });
-        expect(play).toHaveTextContent('Play');
         expect(play).toBeDisabled();
         expect(screen.getByText('Preparing the model and dataset…')).toBeInTheDocument();
         expect(screen.getAllByText('Loading dataset…')).toHaveLength(2);
@@ -248,7 +250,7 @@ describe('App accessibility shell', () => {
         expect(play).toBeDisabled();
         act(() => useTrainingStore.getState().hydrateDataset(1, [{ x: 0, y: 0, label: 1 }], [{ x: 0.5, y: 0.5, label: 0 }]));
         expect(play).toBeEnabled();
-        expect(screen.getByText('Ready · choose Play to begin')).toBeInTheDocument();
+        expect(screen.getByText('Ready')).toBeInTheDocument();
         expect(screen.getByRole('img', { name: /1 training samples/ })).toBeInTheDocument();
         expect(screen.getByLabelText('Boundary paint')).toBeInTheDocument();
     });
@@ -258,7 +260,7 @@ describe('App accessibility shell', () => {
         const { container } = render(<App />);
         act(() => useTrainingStore.getState().setWorkerError('Startup failed'));
         expect(screen.getByRole('alertdialog', { name: 'Worker connection lost' })).toBeVisible();
-        expect(container.querySelector('.atelier-transport-status')).toHaveTextContent('Training unavailable');
+        expect(container.querySelector('.play-progress [role="status"]')).toHaveTextContent('Training unavailable');
         expect(screen.queryByText('Loading dataset…')).not.toBeInTheDocument();
         expect(screen.getAllByText('The dataset could not be loaded.')).toHaveLength(2);
     });
@@ -276,7 +278,7 @@ describe('App accessibility shell', () => {
         expect(play).toBeEnabled();
     });
 
-    it('offers nonfatal address retry beside Share setup', () => {
+    it('offers nonfatal address retry beside Share', () => {
         const originalSync = usePlaygroundStore.getState().syncToUrl;
         const message = 'The experiment changed, but its address could not be updated.';
         const syncToUrl = vi.fn(() => {
@@ -287,7 +289,7 @@ describe('App accessibility shell', () => {
         try {
             render(<App />);
             expect(screen.getByText(message)).toHaveAttribute('role', 'status');
-            expect(screen.getByRole('button', { name: 'Share setup' })).toBeEnabled();
+            expect(screen.getByRole('button', { name: 'Share' })).toBeEnabled();
             expect(screen.getByRole('button', { name: 'Play training' })).toBeEnabled();
             fireEvent.click(screen.getByRole('button', { name: 'Retry address update' }));
             expect(syncToUrl).toHaveBeenCalledTimes(1);
@@ -570,7 +572,7 @@ describe('App accessibility shell', () => {
         expect(statusBar.closest('[aria-live], [role="status"], [role="alert"]')).toBeNull();
     });
 
-    it('shows the newest scientific model in transport after a forced pause evaluation', () => {
+    it('counts tries from the newest scientific model after a forced pause evaluation', () => {
         useTrainingStore.setState({
             status: 'paused',
             evidenceGenerationId: 1,
@@ -581,14 +583,14 @@ describe('App accessibility shell', () => {
         render(<App />);
 
         const statusBar = screen.getByRole('region', { name: 'Training controls' });
-        expect(statusBar).toHaveTextContent('Step 2,500');
-        expect(statusBar).not.toHaveTextContent('Step 2,450');
+        expect(statusBar).toHaveTextContent('2,500 tries');
+        expect(statusBar).not.toHaveTextContent('2,450 tries');
         expect(statusBar.closest('[aria-live], [role="status"], [role="alert"]')).toBeNull();
 
         act(() => useTrainingStore.setState({
             latestEvaluation: fullEvaluation(2_600, 2_600, 173),
         }));
-        expect(statusBar).toHaveTextContent('Step 2,600');
+        expect(statusBar).toHaveTextContent('2,600 tries');
         expect(statusBar.closest('[aria-live], [role="status"], [role="alert"]')).toBeNull();
     });
 
@@ -611,72 +613,55 @@ describe('App accessibility shell', () => {
         expect(announcements).not.toHaveTextContent('Network update complete');
     });
 
-    it('switches Setup and Results through canonical navigation', () => {
+    it('opens every requested Setup part in one form without resetting training', () => {
         render(<App />);
-
-        act(() => {
-            useLayoutStore.getState().navigate('playground','results');
-        });
-        expect(useLayoutStore.getState().workspaceTab).toBe('results');
-
-        act(() => {
-            useLayoutStore.getState().openSetup('dataset');
-        });
-        expect(useLayoutStore.getState().workspaceTab).toBe('setup');
-    });
-
-    it('adapts old lesson targets to the shared Setup editor without resetting training', () => {
-        render(<App />);
-        for (const [,tab] of [['data','dataset'],['network','network'],['features','network'],['hyperparams','training']] as const) {
-            act(() => useLayoutStore.getState().openSetup(tab));
-            expect(useLayoutStore.getState().workspaceTab).toBe('setup');
-            expect(useLayoutStore.getState().setupTab).toBe(tab);
-            expect(screen.getByRole('region',{name:'Experiment setup'})).toBeInTheDocument();
+        for (const [part, heading] of [['dataset', 'Choose a pattern'], ['network', 'Shape the network'], ['training', 'Shape the learning process']] as const) {
+            act(() => useLayoutStore.getState().openSetup(part));
+            expect(screen.getByRole('tab', { name: 'Setup', selected: true })).toBeInTheDocument();
+            expect(screen.getByRole('region', { name: 'Experiment setup' })).toBeInTheDocument();
+            expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
         }
-        expect(screen.getByRole('region',{name:'Training controls'})).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'Training controls' })).toBeInTheDocument();
         expect(trainingMock.reset).not.toHaveBeenCalled();
     });
 
-    describe('transport readout', () => {
-        const readout = () => screen.getByRole('region', { name: 'Training controls' }).querySelector('.atelier-readout') as HTMLElement;
+    describe('score', () => {
+        const score = () => screen.getByRole('region', { name: 'Training controls' }).querySelector('.play-score') as HTMLElement;
         const usePreset = (kind: string) => {
             const prepared = PREPARED_PRESETS.find((entry) => entry.prepared.document.recipe.task.kind === kind)!.prepared;
             usePlaygroundStore.setState({ access: { status: 'ready', prepared } });
         };
 
-        it.each(['binary-classification', 'multiclass-classification'])('shows test loss and accuracy for %s', (kind) => {
+        it.each(['binary-classification', 'multiclass-classification'])('shows the share of unseen dots it gets right for %s', (kind) => {
             usePreset(kind);
             render(<App />);
-            expect(readout()).toHaveTextContent('Test loss—');
-            expect(readout()).toHaveTextContent('Test accuracy—');
+            expect(score()).toHaveTextContent('right on dots it never saw—');
             act(() => useTrainingStore.setState({ latestEvaluation: fullEvaluation(2, 2, 1) }));
-            expect(readout()).toHaveTextContent('Test loss0.3000');
-            expect(readout()).toHaveTextContent('Test accuracy80.0%');
-            expect(readout()).not.toHaveTextContent('step');
-            expect(readout().closest('[aria-live], [role="status"], [role="alert"]')).toBeNull();
-            expect(readout().querySelector('[aria-live], [role="status"]')).toBeNull();
+            expect(score()).toHaveTextContent('right on dots it never saw80%');
+            expect(score().closest('[aria-live], [role="status"], [role="alert"]')).toBeNull();
         });
 
-        it('omits accuracy for regression', () => {
+        it('never rounds a wrong dot away', () => {
+            const evaluation = fullEvaluation(2, 2, 1);
+            evaluation.test.values.accuracy = 299 / 300;
+            useTrainingStore.setState({ latestEvaluation: evaluation });
+            render(<App />);
+            expect(score()).toHaveTextContent('99%');
+        });
+
+        it('shows the test loss for regression, which has no accuracy', () => {
             usePreset('regression');
             render(<App />);
-            expect(readout()).toHaveTextContent('Test loss—');
+            expect(score()).toHaveTextContent('wrong on dots it never saw—');
             act(() => useTrainingStore.setState({ latestEvaluation: fullEvaluation(2, 2, 1) }));
-            expect(readout()).toHaveTextContent('Test loss0.3000');
-            expect(readout()).not.toHaveTextContent('accuracy');
-        });
-
-        it('labels an evaluation that is behind the model with its step', () => {
-            useTrainingStore.setState({ latestEvaluation: fullEvaluation(1_200, 1_200, 8), latestLiveSignal: liveSignal(1_250, 1_250, 8) });
-            render(<App />);
-            expect(readout()).toHaveTextContent('at step 1,200');
-            act(() => useTrainingStore.setState({ latestEvaluation: fullEvaluation(1_250, 1_250, 8) }));
-            expect(readout()).not.toHaveTextContent('at step');
+            expect(score()).toHaveTextContent('wrong on dots it never saw0.300');
+            expect(score()).not.toHaveTextContent('right');
         });
     });
 
     it('formats every evidence step for the locale and puts the basis on its own line', () => {
         useTrainingStore.setState({ latestEvaluation: fullEvaluation(12_000, 12_000, 80), latestLiveSignal: liveSignal(13_500, 13_500, 90) });
+        useLayoutStore.setState({ lab: 'numbers' });
         const { container } = render(<App />);
         const metrics = container.querySelector('.atelier-metrics')!.parentElement!;
         expect(metrics).toHaveTextContent('Full evaluation at step 12,000.');
@@ -697,12 +682,12 @@ describe('App accessibility shell', () => {
         };
         try {
             window.innerWidth = 1440;
-            useLayoutStore.setState({ activeLessonId: 'lesson-regression-plane-baseline' });
+            useLayoutStore.setState({ activeLessonId: 'lesson-regression-plane-baseline', lab: 'setup' });
             const { container } = render(<App />);
             const panel = await screen.findByRole('complementary', { name: 'Guided lesson mode' });
             const follows = () => Boolean(panel.compareDocumentPosition(container.querySelector('.atelier-workspace')!) & Node.DOCUMENT_POSITION_PRECEDING);
             expect(follows()).toBe(true);
-            const edit = screen.getByRole('button', { name: 'Edit layers' });
+            const edit = screen.getByRole('button', { name: 'Close Lab' });
             edit.focus();
             await resize(900);
             expect(follows()).toBe(false);

@@ -5,7 +5,6 @@ import type { LiveTrainingSignal, PairedEvaluation } from '@nn-playground/shared
 import { LossChart, deriveLossChartViewport } from './LossChart.tsx';
 import { useTrainingStore } from '../../store/useTrainingStore.ts';
 import { createScientificTrustFixtures } from '../../test/scientificTrustFixtures.ts';
-import { useLayoutStore } from '../../store/useLayoutStore.ts';
 import { getConceptById } from '../../concepts/conceptCatalog.ts';
 
 const fillRect = vi.fn();
@@ -87,7 +86,6 @@ describe('LossChart scientific evidence series', () => {
             liveSignal: live,
             latestEvaluation: pair,
         });
-        useLayoutStore.setState({ audienceMode: 'explore' });
     });
 
     it('derives finite readable bounds at phone, tablet, and desktop widths', () => {

@@ -2,9 +2,9 @@
 import { useStore } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { createStore } from 'zustand/vanilla';
-import type { Destination, WorkspaceTab, SetupTab, ResultsTab, InspectTab } from '../productShell/atelierTypes.ts';
+import { LAB_SECTIONS, type Destination, type InspectTab, type LabSection, type SetupTab } from '../productShell/atelierTypes.ts';
+import type { EdgeFilter, GraphViewMode } from '../components/visualization/networkGraphPainter.ts';
 import { CODE_EXPORT_TABS, EVIDENCE_VIEW_IDS, RECIPE_SECTION_IDS, type CodeExportTab } from '../productShell/shellTypes.ts';
-import { isAudienceMode, type AudienceMode } from '../productShell/audienceProfiles.ts';
 
 export type { CodeExportTab, EvidenceViewId, RecipeSectionId, LeftTabId, RightTabId, PhaseMode } from '../productShell/shellTypes.ts';
 export const LAYOUT_STORAGE_KEY = 'nn-playground-layout-v2';
@@ -12,26 +12,27 @@ export const LEGACY_LAYOUT_STORAGE_KEY = 'nn-playground-layout';
 
 const DEFAULT_LAYOUT_STATE = {
     destination: 'playground' as Destination,
-    workspaceTab: 'network' as WorkspaceTab,
+    /** The open Lab section, or null while the Lab is closed. */
+    lab: null as LabSection | null,
     setupTab: 'dataset' as SetupTab,
-    resultsTab: 'boundary' as ResultsTab,
+    /** Changes on every request to show a Setup part, so repeating one scrolls to it again. */
+    setupRequest: 0,
     inspectTab: 'trace' as InspectTab,
-    audienceMode: 'explore' as AudienceMode,
     codeExportTab: 'pseudocode' as CodeExportTab,
-    exportRequest: null as { mode: 'setup' | 'code'; id: number } | null,
+    graphView: 'weights' as GraphViewMode,
+    edgeFilter: 'all' as EdgeFilter,
     activeLessonId: null as string | null,
     activeLessonStepIndex: null as number | null,
 };
 
 export interface LayoutStore extends Readonly<typeof DEFAULT_LAYOUT_STATE> {
-    navigate(destination: Destination, tab?: WorkspaceTab): void;
+    navigate(destination: Destination): void;
+    openLab(section: LabSection): void;
+    closeLab(): void;
     openSetup(tab: SetupTab): void;
-    setSetupTab(tab: SetupTab): void;
-    setResultsTab(tab: ResultsTab): void;
     setInspectTab(tab: InspectTab): void;
-    setAudienceMode(mode: AudienceMode): void;
-    requestExport(mode: 'setup' | 'code'): void;
-    clearExportRequest(): void;
+    setGraphView(view: GraphViewMode): void;
+    setEdgeFilter(filter: EdgeFilter): void;
     setCodeExportTab(tab: CodeExportTab): void;
     setActiveLessonStep(lessonId: string, stepIndex: number): void;
     clearActiveLessonStep(): void;
@@ -44,26 +45,39 @@ function isOneOf<T extends string>(value: unknown, options: readonly T[]): value
     return typeof value === 'string' && options.includes(value as T);
 }
 
+/** Section for navigation stored by the tabbed 2.0 shell. The Network and Prediction tabs became Play. */
+const TAB_SECTIONS: Record<string, LabSection | null> = { setup: 'setup', network: null, inspect: 'hood' };
+
+/** Section for navigation stored before 2.0. */
+const EVIDENCE_SECTIONS: Record<string, LabSection | null> = {
+    boundary: null, loss: 'numbers', confusion: 'numbers', inspection: 'hood', code: 'code', history: 'saved',
+};
+
+function storedSection(state: Record<string, unknown>, recipe: string, evidence: string): LabSection | null {
+    if ('lab' in state) return isOneOf(state.lab, LAB_SECTIONS) ? state.lab : null;
+    if (state.destination === 'saved-runs') return 'saved';
+    if (state.workspaceTab === 'results') return isOneOf(state.resultsTab, ['learning', 'errors']) ? 'numbers' : null;
+    if (isOneOf(state.workspaceTab, Object.keys(TAB_SECTIONS))) return TAB_SECTIONS[state.workspaceTab];
+    const view = isOneOf(state.view, ['build', 'run']) ? state.view : state.phase;
+    if (view === 'build') return recipe === 'config' ? 'code' : 'setup';
+    return view === 'run' ? EVIDENCE_SECTIONS[evidence] : null;
+}
+
 /** Old field names are read only here, never maintained as duplicate live state. */
 function sanitizePersistedLayoutState(value: unknown): typeof DEFAULT_LAYOUT_STATE {
     const state = isRecord(value) && isRecord(value.state) ? value.state : value;
     if (!isRecord(state)) return { ...DEFAULT_LAYOUT_STATE };
-    const view = isOneOf(state.view, ['build', 'run']) ? state.view : isOneOf(state.phase, ['build', 'run']) ? state.phase : null;
     const recipe = isOneOf(state.activeRecipeSection, RECIPE_SECTION_IDS) ? state.activeRecipeSection
         : isOneOf(state.activeTabLeft, RECIPE_SECTION_IDS) ? state.activeTabLeft : 'data';
     const evidence = isOneOf(state.activeEvidenceView, EVIDENCE_VIEW_IDS) ? state.activeEvidenceView
         : isOneOf(state.activeTabRight, EVIDENCE_VIEW_IDS) ? state.activeTabRight : 'boundary';
-    const hasCurrentNavigation = isOneOf(state.workspaceTab, ['setup', 'network', 'results', 'inspect']);
     return {
         ...DEFAULT_LAYOUT_STATE,
-        destination: isOneOf(state.destination, ['playground', 'saved-runs', 'lessons']) ? state.destination : view === 'run' && evidence === 'history' ? 'saved-runs' : 'playground',
-        workspaceTab: hasCurrentNavigation ? state.workspaceTab as WorkspaceTab : view === 'build' ? 'setup' : view === 'run' ? evidence === 'inspection' ? 'inspect' : 'results' : 'network',
+        destination: state.destination === 'lessons' ? 'lessons' : 'playground',
+        lab: storedSection(state, recipe, evidence),
         setupTab: isOneOf(state.setupTab, ['dataset', 'network', 'training']) ? state.setupTab : recipe === 'hyperparams' ? 'training' : recipe === 'network' || recipe === 'features' ? 'network' : 'dataset',
-        resultsTab: isOneOf(state.resultsTab, ['boundary', 'learning', 'errors']) ? state.resultsTab : evidence === 'loss' ? 'learning' : evidence === 'confusion' ? 'errors' : 'boundary',
         inspectTab: isOneOf(state.inspectTab, ['trace', 'activations', 'gradients']) ? state.inspectTab : 'trace',
-        audienceMode: isAudienceMode(state.audienceMode) ? state.audienceMode : 'explore',
         codeExportTab: isOneOf(state.codeExportTab, CODE_EXPORT_TABS) ? state.codeExportTab : 'pseudocode',
-        exportRequest: !hasCurrentNavigation ? view === 'run' && evidence === 'code' ? { mode: 'code', id: 1 } : recipe === 'config' ? { mode: 'setup', id: 1 } : evidence === 'code' ? { mode: 'code', id: 1 } : null : null,
     };
 }
 
@@ -77,14 +91,13 @@ export function createLayoutStore() {
     } catch { /* Unavailable preferences cannot prevent an experiment from opening. */ }
     return createStore<LayoutStore>()(persist((set) => ({
         ...initial,
-        navigate: (destination, workspaceTab) => set((state) => ({ destination, workspaceTab: workspaceTab ?? state.workspaceTab })),
-        openSetup: (setupTab) => set({ destination: 'playground', workspaceTab: 'setup', setupTab }),
-        setSetupTab: (setupTab) => set({ setupTab }),
-        setResultsTab: (resultsTab) => set({ resultsTab }),
+        navigate: (destination) => set({ destination }),
+        openLab: (lab) => set({ destination: 'playground', lab, ...(lab === 'setup' ? { setupTab: 'dataset' as const } : {}) }),
+        closeLab: () => set({ destination: 'playground', lab: null }),
+        openSetup: (setupTab) => set((state) => ({ destination: 'playground', lab: 'setup', setupTab, setupRequest: state.setupRequest + 1 })),
         setInspectTab: (inspectTab) => set({ inspectTab }),
-        setAudienceMode: (audienceMode) => set({ audienceMode }),
-        requestExport: (mode) => set((state) => ({ exportRequest: { mode, id: (state.exportRequest?.id ?? 0) + 1 } })),
-        clearExportRequest: () => set({ exportRequest: null }),
+        setGraphView: (graphView) => set({ graphView }),
+        setEdgeFilter: (edgeFilter) => set({ edgeFilter }),
         setCodeExportTab: (codeExportTab) => set({ codeExportTab }),
         setActiveLessonStep: (activeLessonId, activeLessonStepIndex) => set({ activeLessonId, activeLessonStepIndex }),
         clearActiveLessonStep: () => set({ activeLessonId: null, activeLessonStepIndex: null }),
@@ -96,8 +109,7 @@ export function createLayoutStore() {
             removeItem: (name) => { try { window.localStorage.removeItem(name); } catch { /* Retain this session's choice. */ } },
         })),
         partialize: (state) => ({
-            destination: state.destination, workspaceTab: state.workspaceTab, setupTab: state.setupTab,
-            resultsTab: state.resultsTab, inspectTab: state.inspectTab, audienceMode: state.audienceMode,
+            destination: state.destination, lab: state.lab, setupTab: state.setupTab, inspectTab: state.inspectTab,
             codeExportTab: state.codeExportTab,
         }),
         version: 0,

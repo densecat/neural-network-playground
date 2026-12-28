@@ -1,32 +1,26 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { useState } from 'react';
 import { ALL_FEATURES } from '@nn-playground/engine';
 import { DEFAULT_EXPERIMENT_DOCUMENT, PREPARED_PRESETS } from '@nn-playground/shared';
-import { useRecipeDraft, type SetupTab } from '../../../hooks/useRecipeDraft.ts';
+import { useRecipeDraft } from '../../../hooks/useRecipeDraft.ts';
 import { usePlaygroundStore } from '../../../store/usePlaygroundStore.ts';
 import { useTrainingStore } from '../../../store/useTrainingStore.ts';
 import * as datasetPreviewModel from '../../controls/datasetPreviewModel.ts';
-import { SetupEditor } from './SetupEditor.tsx';
-function Harness({ initialTab = 'dataset' }: { initialTab?: SetupTab }) {
-    const controller = useRecipeDraft();
-    const [tab, onTabChange] = useState(initialTab);
-    return <SetupEditor {...{ controller, tab, onTabChange }} />;
+import { SetupEditor, type SetupTab } from './SetupEditor.tsx';
+function Harness({ part = 'dataset', request = 0 }: { part?: SetupTab; request?: number }) {
+    return <SetupEditor controller={useRecipeDraft()} part={part} request={request} />;
 }
 beforeEach(async () => {await usePlaygroundStore.getState().replaceDocument(DEFAULT_EXPERIMENT_DOCUMENT);useTrainingStore.getState().finishConfigChange();useTrainingStore.setState({configError:null,configErrorSource:null});});
-it('retains one draft across tabs and cancels every pending section', () => {
+it('keeps every part in one draft and cancels them together', () => {
     render(<Harness/>);
     fireEvent.change(screen.getByLabelText('Samples'),{target:{value:'100'}});
-    fireEvent.click(screen.getByRole('button',{name:'Training'}));
     fireEvent.change(screen.getByLabelText('Batch size'),{target:{value:'200'}});
     expect(screen.getByRole('button',{name:'Apply changes'})).toBeDisabled();
-    fireEvent.click(screen.getByRole('button',{name:'Data'}));
     expect(screen.getByLabelText('Samples')).toHaveValue('100');
     fireEvent.change(screen.getByLabelText('Samples'),{target:{value:'1000'}});
     expect(screen.getByRole('button',{name:'Apply changes'})).toBeEnabled();
     fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
     expect(screen.getByLabelText('Samples')).toHaveValue(String(DEFAULT_EXPERIMENT_DOCUMENT.recipe.data.sampleCount));
-    fireEvent.click(screen.getByRole('button',{name:'Training'}));
     expect(screen.getByLabelText('Batch size')).toHaveValue(String(DEFAULT_EXPERIMENT_DOCUMENT.recipe.training.batchSize));
 });
 
@@ -38,16 +32,13 @@ it('keeps thumbnails and the selected preview available at valid noise 75', () =
     expect(container.querySelectorAll('canvas')).toHaveLength(12);
 });
 
-it('generates the selected preview only when Data is visible and its inputs change', () => {
+it('generates the selected preview only when its inputs change', () => {
     const preview = vi.spyOn(datasetPreviewModel, 'deriveDatasetPreviewModel');
     const selectedCalls = () => preview.mock.calls.filter(([args]) => args.sampleCount !== undefined);
     const { data, task } = DEFAULT_EXPERIMENT_DOCUMENT.recipe;
     try {
-        render(<Harness initialTab="training" />);
+        render(<Harness />);
         fireEvent.change(screen.getByLabelText('Learning rate'), { target: { value: '0.02' } });
-        expect(selectedCalls()).toEqual([]);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Data' }));
         expect(selectedCalls()).toEqual([[
             { datasetId: task.dataset, seed: data.seed, noise: data.noise, sampleCount: data.sampleCount },
         ]]);
@@ -89,7 +80,6 @@ it('keeps all dataset contracts and all nine features available without publishi
     for (const label of ['Circle', 'XOR', 'Gaussian', 'Spiral', 'Moons', 'Checker', 'Rings', 'Heart', 'Three-Class', 'Plane', 'Multi-Gauss']) {
         expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Inputs & layers' }));
     expect(screen.getAllByRole('checkbox')).toHaveLength(9);
     for (const feature of ALL_FEATURES) {
         const control = screen.getByRole('checkbox', { name: feature.label });
@@ -101,7 +91,6 @@ it('keeps all dataset contracts and all nine features available without publishi
 
 it('keeps exact invalid neuron widths visible and links canonical field errors', () => {
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Inputs & layers' }));
     fireEvent.change(screen.getByLabelText('Layer 1 neurons'), { target: { value: '17' } });
     const neurons = screen.getByLabelText(/^Layer 1 neurons/);
     expect(neurons).toHaveValue('17');
@@ -109,7 +98,6 @@ it('keeps exact invalid neuron widths visible and links canonical field errors',
     expect(screen.getByRole('button', { name: 'Apply changes' })).toBeDisabled();
     fireEvent.change(neurons, { target: { value: '16' } });
     expect(screen.getByRole('button', { name: 'Apply changes' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Data' }));
     fireEvent.change(screen.getByLabelText('Noise (%)'), { target: { value: '101' } });
     const noise = screen.getByRole('textbox', { name: /^Noise/ });
     expect(noise).toHaveAttribute('aria-invalid', 'true');
@@ -122,7 +110,6 @@ it('keeps exact invalid neuron widths visible and links canonical field errors',
 
 it('supports zero through six layers and displays readable activation and initialization labels', () => {
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Inputs & layers' }));
     while (screen.queryByRole('button', { name: 'Remove layer 1' })) {
         fireEvent.click(screen.getByRole('button', { name: 'Remove layer 1' }));
     }
@@ -140,7 +127,6 @@ it('supports zero through six layers and displays readable activation and initia
 it('exposes optimizer, schedule, penalty, clipping and regression loss parameters', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Plane' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Training' }));
     expect(screen.getByLabelText('Optimizer')).toHaveValue('sgd');
     expect(screen.getByLabelText('Schedule')).toHaveValue('constant');
     expect(screen.getByLabelText('Penalty')).toHaveValue('none');
@@ -201,7 +187,7 @@ it.each([
     expect(result.ok).toBe(true);
     useTrainingStore.getState().finishConfigChange();
 
-    render(<Harness initialTab="training" />);
+    render(<Harness />);
     expect(screen.getByLabelText('Schedule')).toHaveValue(schedule.kind);
     expect(screen.getByLabelText('Optimizer')).toHaveValue(optimizer.kind);
     expect(screen.getByLabelText('Clipping')).toHaveValue(gradientClipping.kind);
@@ -213,7 +199,6 @@ it.each([
 
 it('steps neuron counts within the supported limits without applying the draft', () => {
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Inputs & layers' }));
     if (!screen.queryByLabelText('Layer 1 neurons')) fireEvent.click(screen.getByRole('button', { name: '+ Add hidden layer' }));
     const field = screen.getByLabelText('Layer 1 neurons');
     fireEvent.change(field, { target: { value: '1' } });
@@ -260,9 +245,23 @@ it('changes the live region only when the draft starts or stops differing', () =
     expect(observer.takeRecords().length).toBeGreaterThan(0);
     fireEvent.change(samples, { target: { value: '10' } });
     fireEvent.change(samples, { target: { value: '100' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Training' }));
     fireEvent.change(screen.getByLabelText('Batch size'), { target: { value: '2' } });
     expect(observer.takeRecords()).toEqual([]);
     expect(screen.getByRole('status')).toBe(note);
     observer.disconnect();
+});
+
+it('scrolls to the requested part, again on a repeated request, but not when it opens at the top', () => {
+    const scroll = vi.fn(function (this: Element) { return this.id; });
+    Element.prototype.scrollIntoView = scroll;
+    try {
+        const { rerender } = render(<Harness part="dataset" request={1} />);
+        expect(scroll).not.toHaveBeenCalled();
+        rerender(<Harness part="training" request={2} />);
+        rerender(<Harness part="training" request={3} />);
+        rerender(<Harness part="dataset" request={4} />);
+        expect(scroll.mock.results.map((result) => result.value)).toEqual(['setup-training', 'setup-training', 'setup-dataset']);
+    } finally {
+        delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
 });

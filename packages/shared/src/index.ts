@@ -1,11 +1,3 @@
-export {
-    valueToColor,
-    writeNormalizedHeatmap,
-    COLOR_BLUE,
-    COLOR_ORANGE,
-    COLOR_DARK,
-} from './colorScale.js';
-export type { RGB } from './colorScale.js';
 export { PREPARED_PRESETS, resolveRecipe } from './presets.js';
 export { generatePseudocode, generateNumPy, generateTFJS } from './codeExport.js';
 export {

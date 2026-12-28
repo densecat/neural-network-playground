@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PREPARED_PRESETS, encodeExperimentUrl } from '@nn-playground/shared';
 import App from '../App.tsx';
+import { LAB_SECTIONS } from '../productShell/atelierTypes.ts';
 import { useLayoutStore } from '../store/useLayoutStore.ts';
 import { useTrainingStore } from '../store/useTrainingStore.ts';
 import { usePlaygroundStore } from '../store/usePlaygroundStore.ts';
@@ -29,9 +30,10 @@ describe('Signal Atelier production composition', () => {
         localStorage.clear(); mountedTraining.mockClear();
         window.history.replaceState(null, '', encodeExperimentUrl(prepared.document));
         usePlaygroundStore.setState({ access: { status: 'ready', prepared }, preparation: { status: 'ready', requestId: 0, issues: [] } });
-        useLayoutStore.setState({ destination:'playground',workspaceTab:'network',setupTab:'dataset',resultsTab:'boundary',inspectTab:'trace',activeLessonId:null,   audienceMode: 'explore',     codeExportTab: 'numpy' });
+        useLayoutStore.setState({ destination:'playground',lab:null,setupTab:'dataset',inspectTab:'trace',activeLessonId:null,codeExportTab: 'numpy' });
         useTrainingStore.getState().resetEvidence();
         useTrainingStore.setState({ status: 'paused', datasetStatus: 'ready', datasetError: null, evidenceGenerationId: 7, paramsVersion: 1, neuronGridsVersion: 1, workerError: null, pendingConfigSource: null, trainedRecipe: prepared.document.recipe, trainedRecipeFingerprint: prepared.identities.recipeFingerprint });
+        window.innerWidth = 1000; window.innerHeight = 900;
         useExperimentMemoryStore.setState({ hydrationStatus: 'ready', records: Object.freeze([]), rejectedRecords: Object.freeze([]), incompatibleEnvelope: null, pendingSave: null });
         const layers = [prepared.compiled.network.inputSize, ...prepared.compiled.network.hiddenLayers, prepared.compiled.network.outputSize];
         const count = layers.slice(1).reduce((sum, n) => sum + n, 0);
@@ -48,29 +50,35 @@ describe('Signal Atelier production composition', () => {
         const user = userEvent.setup();
         const { container } = render(<App />);
         expect(container.querySelectorAll('[data-decision-boundary-canvas]')).toHaveLength(1);
-        await user.click(screen.getByRole('tab', {name:'Setup'}));
-        expect(container.querySelectorAll('[data-decision-boundary-canvas]')).toHaveLength(0);
-        expect(usePlaygroundStore.getState().demand.needDecisionBoundary).toBe(false);
-        await user.click(screen.getByRole('tab', {name:'Results'}));
-        expect(container.querySelectorAll('[data-decision-boundary-canvas]')).toHaveLength(1);
-        expect(usePlaygroundStore.getState().demand.needDecisionBoundary).toBe(true);
-        await user.click(screen.getByRole('tab', {name:'Learning progress'}));
-        await waitFor(() => expect(container.querySelectorAll('[data-decision-boundary-canvas]')).toHaveLength(0));
-        expect(usePlaygroundStore.getState().demand.needDecisionBoundary).toBe(false);
+        const live = (count: number) => {
+            expect(container.querySelectorAll('[data-decision-boundary-canvas]')).toHaveLength(count);
+            expect(usePlaygroundStore.getState().demand.needDecisionBoundary).toBe(count === 1);
+        };
+        // Below 1200px the Lab takes the place of Play.
+        await user.click(screen.getByRole('button', {name:'Lab'})); live(0);
+        await user.click(screen.getByRole('tab', {name:'Numbers'})); live(1);
+        await user.click(screen.getByRole('tab', {name:'Under the hood'})); live(0);
+        await user.click(screen.getByRole('button', {name:'Play'})); live(1);
+        // Beside it, the picture on Play is the only one.
+        act(() => { window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); });
+        await user.click(screen.getByRole('button', {name:'Lab'}));
+        await waitFor(() => expect(screen.getByRole('region', {name:'Network'})).toBeInTheDocument());
+        live(1);
+        await user.click(screen.getByRole('tab', {name:'Numbers'})); live(1);
         expect(mountedTraining).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps graph selection and scientific state across navigation and guidance changes', async () => {
+    it('keeps graph selection and scientific state while the Lab opens and closes', async () => {
         const user = userEvent.setup(); render(<App />);
         const url = window.location.href;
         const access = usePlaygroundStore.getState().access;
         const runtime = useTrainingStore.getState();
         await user.click(screen.getByRole('button', {name:'Select graph neuron'}));
         expect(screen.getByRole('region', {name:'Selected neuron details'})).toHaveTextContent('Weights at step 10');
-        for (const mode of ['beginner','explore','lab'] as const) {
-            act(() => { useLayoutStore.getState().setAudienceMode(mode); useLayoutStore.getState().navigate('playground','setup'); });
+        for (const section of LAB_SECTIONS) {
+            act(() => { useLayoutStore.getState().openLab(section); });
             expect(screen.queryByRole('region', {name:'Selected neuron details'})).not.toBeInTheDocument();
-            act(() => useLayoutStore.getState().navigate('playground','network'));
+            act(() => useLayoutStore.getState().closeLab());
             expect(screen.getByRole('region', {name:'Selected neuron details'})).toHaveTextContent('2.000');
             expect(useTrainingStore.getState()).toBe(runtime); expect(usePlaygroundStore.getState().access).toBe(access);
             expect(window.location.href).toBe(url); expect(useLayoutStore.getState().codeExportTab).toBe('numpy');
@@ -80,15 +88,15 @@ describe('Signal Atelier production composition', () => {
         expect(mountedTraining).toHaveBeenCalledTimes(1);
     });
 
-    it('opens dataset setup and expanded prediction without changing the recipe', async () => {
+    it('opens Setup and the prediction controls without changing the recipe', async () => {
         const user = userEvent.setup(); render(<App />);
         const access = usePlaygroundStore.getState().access;
-        await user.click(screen.getByRole('button', {name:'Edit dataset'}));
+        await user.click(screen.getByRole('button', {name:'Lab'}));
         expect(screen.getByRole('heading', {name:'Choose a pattern'})).toBeInTheDocument();
-        await user.click(screen.getByRole('tab', {name:'Network'}));
-        await user.click(screen.getByRole('button', {name:'Expand prediction results'}));
-        expect(screen.getByRole('tab',{name:'Prediction'})).toHaveAttribute('aria-selected','true');
+        await user.click(screen.getByRole('tab', {name:'Numbers'}));
         expect(screen.getByRole('checkbox', {name:'Show test data'})).toBeInTheDocument();
+        await user.click(screen.getByRole('button', {name:'Close Lab'}));
+        expect(screen.getByRole('button', {name:'Select graph neuron'})).toBeInTheDocument();
         expect(usePlaygroundStore.getState().access).toBe(access);
     });
 });

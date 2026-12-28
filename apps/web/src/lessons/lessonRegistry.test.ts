@@ -229,7 +229,7 @@ describe('lesson registry invariants', () => {
             ['switch-to-regression', /Problem.*Regression.*Plane/i],
             ['read-circle-shape', /Circle.*Samples.*Train ratio.*Noise/i],
             ['read-spiral-twist', /Spiral.*Samples.*Train ratio.*Noise/i],
-            ['inspect-noise-controls', /Noise.*noise value.*Setup → Dataset/i],
+            ['inspect-noise-controls', /Noise.*noise value.*Lab → Setup/i],
             ['prefer-smooth-boundaries', /hidden layers.*neuron widths.*Hidden activation/i],
             ['read-three-clusters', /Problem.*Multiclass classification.*Three-Class/i],
         ]);
@@ -259,7 +259,7 @@ describe('lesson registry invariants', () => {
                 expect('evidenceView' in step ? step.evidenceView : undefined)
                     .toBe(expectedSurface);
                 expect(step.tryThis, `${lesson.id}:${step.id}`)
-                    .toMatch(expectedSurface === 'boundary' ? /\bBoundary\b/ : /Learning/);
+                    .toMatch(expectedSurface === 'boundary' ? /What it believes/ : /Lab → Numbers/);
             }
         }
 
@@ -284,7 +284,7 @@ describe('lesson registry invariants', () => {
                 phase: 'build',
                 evidenceView: 'loss',
             });
-            expect(step.tryThis).toMatch(/Change .*Apply changes.*run training.*Learning/);
+            expect(step.tryThis).toMatch(/Change .*Apply changes.*run training.*Lab → Numbers/);
         }
     });
 

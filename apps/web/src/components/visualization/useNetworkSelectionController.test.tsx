@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PREPARED_PRESETS } from '@nn-playground/shared';
 import { usePlaygroundStore } from '../../store/usePlaygroundStore.ts';
 import { useTrainingStore } from '../../store/useTrainingStore.ts';
-import { useLayoutStore } from '../../store/useLayoutStore.ts';
 import * as frames from '../../worker/frameBuffer.ts';
 import { updateCompiledForTest } from '../../test/playgroundStoreTestUtils.ts';
 import { useNetworkSelectionController } from './useNetworkSelectionController.ts';
@@ -31,7 +30,7 @@ describe('useNetworkSelectionController', () => {
         const before = usePlaygroundStore.getState().access;
         act(() => result.current.commands.selectNode({ layerIdx: 1, nodeIdx: 0 }));
         const model = result.current.model;
-        act(() => { useTrainingStore.setState({ status: 'paused', frameVersion: 3 }); useLayoutStore.setState({ audienceMode: 'lab',  }); });
+        act(() => { useTrainingStore.setState({ status: 'paused', frameVersion: 3 }); });
         expect(result.current.model).toBe(model);
         expect(usePlaygroundStore.getState().access).toBe(before);
         act(() => { snapshot = { ...snapshot, biases: new Float32Array(snapshot.biases!.length).fill(4) }; useTrainingStore.setState({ paramsVersion: 1 }); });

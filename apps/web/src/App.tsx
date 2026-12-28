@@ -1,5 +1,5 @@
 // App owns model lifetime, recipe drafts and visualization demand across navigation.
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useCallback, useState, type ComponentType, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useCallback, useState } from 'react';
 import { DEFAULT_DEMAND, type ExperimentRunRecordV2 } from '@nn-playground/shared';
 import { useLayoutStore } from './store/useLayoutStore.ts';
 import { useTrainingStore } from './store/useTrainingStore.ts';
@@ -14,55 +14,23 @@ import { useExperimentMemoryStorageSync } from './hooks/useExperimentMemoryStora
 import { useNetworkSelectionModel, useNetworkSelectionState, type NetworkSelectionState } from './components/visualization/useNetworkSelectionController.ts';
 import { useDecisionBoundaryController, useDecisionOverlayPreference, type DecisionOverlayPreference } from './components/visualization/useDecisionBoundaryController.ts';
 import { AtelierHeader } from './components/atelier/AtelierHeader.tsx';
-import { AtelierNetwork, type AtelierNetworkProps, type NetworkRegion } from './components/atelier/AtelierNetwork.tsx';
-import { AtelierPrediction, DatasetPlotStatus, selectDatasetPlotStatus } from './components/atelier/AtelierPrediction.tsx';
-import { LearningStatus } from './components/atelier/LearningStatus.tsx';
-import { DATASET_QUESTIONS } from './components/atelier/describeLearning.ts';
-import { AtelierTransport, EvidenceMetrics, getTrainingUnavailableReason } from './components/atelier/AtelierTransport.tsx';
-import { SetupEditor } from './components/atelier/setup/SetupEditor.tsx';
-import { CheckpointPanel } from './components/atelier/CheckpointPanel.tsx';
-import { Dialog, TabPanels, Tabs } from './components/atelier/ui.tsx';
+import { Dialog } from './components/atelier/ui.tsx';
+import { lazyView, OptionalView } from './components/common/lazyView.tsx';
+import { Lab } from './components/lab/Lab.tsx';
+import { Play, type PlayProps } from './components/play/Play.tsx';
+import { DatasetPlotStatus, Prediction, selectDatasetPlotStatus } from './components/play/Prediction.tsx';
+import { PlayBar, getTrainingUnavailableReason } from './components/play/PlayBar.tsx';
+import { LearningStatus } from './components/play/LearningStatus.tsx';
+import { DATASET_QUESTIONS } from './components/play/describeLearning.ts';
 import { AccessibilityAnnouncer } from './components/layout/AccessibilityAnnouncer.tsx';
 import { CompatibilityState } from './components/common/CompatibilityState.tsx';
 import { ErrorBoundary } from './components/common/ErrorBoundary.tsx';
-import { CurrentRunCard } from './components/controls/CurrentRunCard.tsx';
 import type { LessonTarget } from './lessons/lessonRegistry.ts';
-import type { Destination, WorkspaceTab, SetupTab, ResultsTab, UtilitySurface } from './productShell/atelierTypes.ts';
+import type { LabSection } from './productShell/atelierTypes.ts';
 import { resolveTrainingShortcut, TRAINING_SHORTCUTS } from './shortcuts/trainingShortcuts.ts';
-
-class ViewLoadError extends Error {}
-
-function lazyView<Props>(load: () => Promise<ComponentType<Props>>) {
-    return lazy(async () => {
-        try {
-            return { default: await load() };
-        } catch (cause) {
-            throw new ViewLoadError('The code for this view could not be loaded.', { cause });
-        }
-    });
-}
 
 const ConceptLibrary = lazyView(() => import('./components/EducationContent.ts').then((module) => module.ConceptLibrary));
 const GuidedLessonPanel = lazyView(() => import('./components/EducationContent.ts').then((module) => module.GuidedLessonPanel));
-const TrainingExplanationPanel = lazyView(() => import('./components/EducationContent.ts').then((module) => module.TrainingExplanationPanel));
-const RunHistoryPanel = lazyView(() => import('./components/WorkspaceUtilities.ts').then((module) => module.RunHistoryPanel));
-const ConfigPanel = lazyView(() => import('./components/WorkspaceUtilities.ts').then((module) => module.ConfigPanel));
-const CodeExportPanel = lazyView(() => import('./components/controls/CodeExportPanel.tsx').then((module) => module.CodeExportPanel));
-const InspectionPanel = lazyView(() => import('./components/controls/InspectionPanel.tsx').then((module) => module.InspectionPanel));
-const LossChart = lazyView(() => import('./components/ResultsContent.ts').then((module) => module.LossChart));
-const ConfusionMatrix = lazyView(() => import('./components/ResultsContent.ts').then((module) => module.ConfusionMatrix));
-const WORKSPACE_TABS: { id: WorkspaceTab; label: string }[] = [{ id:'setup',label:'Setup' },{ id:'network',label:'Network' },{ id:'results',label:'Results' },{ id:'inspect',label:'Inspect' }];
-const RESULTS_TABS: { id: ResultsTab; label: string }[] = [{ id:'boundary',label:'Prediction' },{ id:'learning',label:'Learning progress' },{ id:'errors',label:'Errors & confusion' }];
-const REGRESSION_RESULTS_TABS = RESULTS_TABS.filter(({ id }) => id !== 'errors');
-const EXPORT_TABS = [{ id: 'setup', label: 'Setup & sharing' }, { id: 'code', label: 'Code' }] as const;
-const loading = <p role="status">Loading workspace…</p>;
-const canRetryView = (error: Error) => !(error instanceof ViewLoadError);
-
-function OptionalView({ title, children }: { title: string; children: ReactNode }) {
-    return <ErrorBoundary title={title} description="Choose another view to continue your experiment." canRetry={canRetryView}>
-        <Suspense fallback={loading}>{children}</Suspense>
-    </ErrorBoundary>;
-}
 
 export default function App() {
     useThemeEffect();
@@ -84,79 +52,54 @@ export default function App() {
 
 function AtelierShell() {
     const viewport = useAtelierViewport();
-    const [networkRegion, setNetworkRegion] = useState<NetworkRegion>('network');
     const training = useTraining();
     const draft = useRecipeDraft();
     const saveController = useSaveCurrentRun(draft.appliedVariation);
     const overlay = useDecisionOverlayPreference();
     const selection = useNetworkSelectionState();
     const destination = useLayoutStore((s) => s.destination);
-    const workspaceTab = useLayoutStore((s) => s.workspaceTab);
-    const setupTab = useLayoutStore((s) => s.setupTab);
-    const resultsTab = useLayoutStore((s) => s.resultsTab);
+    const labSection = useLayoutStore((s) => s.lab);
     const inspectTab = useLayoutStore((s) => s.inspectTab);
-    const audienceMode = useLayoutStore((s) => s.audienceMode);
     const activeLessonId = useLayoutStore((s) => s.activeLessonId);
     const configError = useTrainingStore((s) => s.configError);
     const workerError = useTrainingStore((s) => s.workerError);
     const task = usePlaygroundStore((s) => s.access.status === 'ready' ? s.access.prepared.document.recipe.task : null);
     const urlSyncNotice = usePlaygroundStore((s) => s.urlSyncNotice);
-    const [utility, setUtility] = useState<UtilitySurface>(null);
+    const [helpOpen, setHelpOpen] = useState(false);
     const [pendingNavigation, setPendingNavigation] = useState<(() => void) | null>(null);
-    const [savedVisited, setSavedVisited] = useState(destination === 'saved-runs');
-    const [saveFocusRequest, setSaveFocusRequest] = useState(0);
     const [lessonsVisited, setLessonsVisited] = useState(destination === 'lessons' || activeLessonId !== null);
     const [lessonHighlight, setLessonHighlight] = useState<LessonTarget | null>(null);
-    const [exportTab, setExportTab] = useState<'setup' | 'code'>('setup');
-    const exportRequest = useLayoutStore((state) => state.exportRequest);
     const backgroundRef = useRef<HTMLDivElement>(null);
     const draftRef = useRef(draft);
     draftRef.current = draft;
     const trainingRef = useRef(training);
     useEffect(() => { trainingRef.current = training; }, [training]);
     const stableReset = useCallback(() => trainingRef.current.reset(), []);
-    const guard = (action: () => void) => {
-        if (draft.dirty) { setUtility(null); setPendingNavigation(() => action); }
+    const requestGuardedNavigation = useCallback((action: () => void) => {
+        if (draftRef.current.dirty) { setHelpOpen(false); setPendingNavigation(() => action); }
         else action();
-    };
-    const guardRef = useRef(guard);
-    guardRef.current = guard;
-    const requestGuardedNavigation = useCallback((action: () => void) => guardRef.current(action), []);
-    useEffect(() => {
-        if (!exportRequest) return;
-        useLayoutStore.getState().clearExportRequest();
-        requestGuardedNavigation(() => { setExportTab(exportRequest.mode); setUtility('exports'); });
-    }, [exportRequest, requestGuardedNavigation]);
-    const navigate = (next: Destination, tab?: WorkspaceTab) => {
-        if (next === destination && (!tab || tab === workspaceTab)) return;
-        const action = () => { setUtility(null); useLayoutStore.getState().navigate(next,tab); };
-        if (destination === 'playground' && workspaceTab === 'setup') requestGuardedNavigation(action); else action();
-    };
-    const openSetup = useCallback((tab: SetupTab) => { setUtility(null); useLayoutStore.getState().openSetup(tab); }, []);
+    }, []);
+    const onPlayground = destination === 'playground';
+    const lab = onPlayground ? labSection : null;
+    // The setup form must not go away with edits in it.
+    const leaveSetup = (action: () => void) => { if (lab === 'setup') requestGuardedNavigation(action); else action(); };
+    const openLab = (section: LabSection) => { if (section !== lab) leaveSetup(() => useLayoutStore.getState().openLab(section)); };
+    const closeLab = () => leaveSetup(() => useLayoutStore.getState().closeLab());
     const tryVariation = useCallback((record: ExperimentRunRecordV2) => {
         requestGuardedNavigation(() => {
-            if (draftRef.current.commands.variation(record)) openSetup('training');
+            if (draftRef.current.commands.variation(record)) useLayoutStore.getState().openSetup('training');
         });
-    }, [openSetup, requestGuardedNavigation]);
-    const openSaveRun = () => requestGuardedNavigation(() => {
-        setUtility(null);
-        useLayoutStore.getState().navigate('saved-runs');
-        setSaveFocusRequest((request) => request + 1);
-    });
-    const openUtility = (surface: UtilitySurface) => {
-        const action = () => setUtility(surface);
-        if (surface === 'exports') guard(action); else action();
-    };
-    const shareSetup = () => guard(() => { setExportTab('setup'); setUtility('exports'); });
-    useEffect(() => { if (destination === 'saved-runs') setSavedVisited(true); if (destination === 'lessons') setLessonsVisited(true); }, [destination]);
+    }, [requestGuardedNavigation]);
+    useEffect(() => { if (destination === 'lessons') setLessonsVisited(true); }, [destination]);
 
-    const regression = task?.kind === 'regression';
-    const resultTabs = regression ? REGRESSION_RESULTS_TABS : RESULTS_TABS;
-    const effectiveResultsTab = regression && resultsTab === 'errors' ? 'boundary' : resultsTab;
+    // The Lab opens beside the network where both fit, and in its place where they do not.
+    const labAlone = lab !== null && (viewport.width < 1200 || activeLessonId !== null);
+    const showPlay = onPlayground && !labAlone;
+    const layout = viewport.compact ? 'compact' : viewport.width < 1200 || lab !== null || activeLessonId !== null ? 'stacked' : 'wide';
     // On narrow screens the lesson panel leads the workspace in the DOM, not just
     // visually. It is keyed, so reordering never remounts it and loses the lesson.
     const lessonFirst = viewport.width <= 900;
-    const lessonAbove = lessonFirst && activeLessonId !== null && destination !== 'lessons';
+    const lessonAbove = lessonFirst && activeLessonId !== null && onPlayground;
     const lessonHostRef = useRef<HTMLDivElement>(null);
     // Moving DOM nodes can drop focus, so restore it after a resize reorders them.
     const lessonOrder = useRef(lessonFirst);
@@ -178,25 +121,20 @@ function AtelierShell() {
         // Beside the workspace the panel is tall, so only its top edge matters.
         else if (viewport.width >= 1200 && host.getBoundingClientRect().top < 0) host.scrollIntoView?.({ block: 'start' });
     }, [activeLessonId, destination]); // eslint-disable-line react-hooks/exhaustive-deps -- resizing must not scroll
-    const stackedGraph = viewport.width < 1200 || activeLessonId !== null;
-    const networkLayout = viewport.compact ? 'compact' : stackedGraph ? 'stacked' : 'wide';
 
     // Only mounted evidence demands expensive worker projections. This is the sole writer.
+    const regression = task?.kind === 'regression';
     useEffect(() => {
-        const playground = destination === 'playground';
-        const network = playground && workspaceTab === 'network';
-        const inspect = playground && workspaceTab === 'inspect';
-        const results = playground && workspaceTab === 'results';
         const next = { ...DEFAULT_DEMAND,
-            needDecisionBoundary: (network && (!viewport.compact || networkRegion === 'prediction')) || (results && effectiveResultsTab !== 'learning'),
-            needNeuronGrids: network && (!viewport.compact || networkRegion === 'network'),
-            needLayerStats: inspect,
-            needActivationHistograms: inspect && inspectTab === 'activations',
-            needConfusionMatrix: results && effectiveResultsTab === 'errors',
+            needDecisionBoundary: showPlay || lab === 'numbers',
+            needNeuronGrids: showPlay,
+            needLayerStats: lab === 'hood',
+            needActivationHistograms: lab === 'hood' && inspectTab === 'activations',
+            needConfusionMatrix: lab === 'numbers' && !regression,
         };
         const store = usePlaygroundStore.getState();
         if (Object.entries(next).some(([key,value]) => store.demand[key as keyof typeof next] !== value)) store.setDemand(next);
-    }, [destination,workspaceTab,effectiveResultsTab,inspectTab,viewport.compact,networkRegion]);
+    }, [showPlay,lab,inspectTab,regression]);
 
     useEffect(() => {
         const handler = (event: KeyboardEvent) => {
@@ -222,94 +160,39 @@ function AtelierShell() {
         }
     }, [pendingNavigation, draft.dirty, draft.submitted, draft.error]);
 
-    const heading = destination === 'saved-runs' ? 'Saved runs' : destination === 'lessons' ? 'Learn by experimenting' : task ? DATASET_QUESTIONS[task.dataset] : 'Experiment';
-    const description = destination === 'saved-runs' ? 'Keep the evidence. Compare what changed.' : destination === 'lessons' ? 'Small experiments. Ideas that become visible.' : null;
-    const workspace = destination === 'playground' && <div key="workspace" className="atelier-workspace">
-        <Tabs panelPrefix="workspace" label="Experiment workspace" items={WORKSPACE_TABS} value={workspaceTab} onChange={(tab) => navigate('playground',tab)} />
-        <TabPanels panelPrefix="workspace" items={WORKSPACE_TABS} value={workspaceTab} className="atelier-tab-content">
-            <ErrorBoundary title="Workspace unavailable" description="This view could not render. Your experiment remains available in the other views.">
-            {workspaceTab === 'setup' && <SetupEditor controller={draft} tab={setupTab} onTabChange={(tab) => useLayoutStore.getState().setSetupTab(tab)} />}
-            {workspaceTab === 'network' && <>
-                <NetworkWorkspace
-                    layout={networkLayout}
-                    region={networkRegion}
-                    onRegionChange={setNetworkRegion}
-                    overlay={overlay}
-                    selection={selection}
-                    onSetup={openSetup}
-                    onResults={() => {
-                        useLayoutStore.getState().setResultsTab('boundary');
-                        navigate('playground', 'results');
-                    }}
-                />
-                <EvidenceMetrics />
-            </>}
-            {workspaceTab === 'results' && <section className="atelier-evidence">
-                <Tabs
-                    panelPrefix="results"
-                    label="Results views"
-                    items={resultTabs}
-                    value={effectiveResultsTab}
-                    onChange={(tab) => {
-                        if (tab === 'errors') overlay.setOverlayMode('misclassification');
-                        useLayoutStore.getState().setResultsTab(tab);
-                    }}
-                />
-                <TabPanels panelPrefix="results" items={resultTabs} value={effectiveResultsTab} tabIndex={0}>
-                    {effectiveResultsTab === 'boundary' && <>
-                        <OptionalView title="Prediction unavailable">
-                            <div className="atelier-results-boundary"><PredictionWorkspace overlay={overlay} details /></div>
-                        </OptionalView>
-                        <EvidenceMetrics />
-                    </>}
-                    {effectiveResultsTab === 'learning' && <>
-                        <OptionalView title="Learning chart unavailable"><LossChart /></OptionalView>
-                        <EvidenceMetrics />
-                        <OptionalView title="Training explanation unavailable"><TrainingExplanationPanel /></OptionalView>
-                        <CurrentRunCard />
-                    </>}
-                    {effectiveResultsTab === 'errors' && <div className="atelier-results-errors">
-                        <div className="atelier-error-map">
-                            <h2>Prediction field</h2>
-                            <OptionalView title="Prediction unavailable"><PredictionWorkspace overlay={overlay} details /></OptionalView>
-                        </div>
-                        <OptionalView title="Confusion matrix unavailable"><ConfusionMatrix /></OptionalView>
-                    </div>}
-                </TabPanels>
-            </section>}
-            {workspaceTab === 'inspect' && <section className="atelier-evidence"><OptionalView title="Workspace unavailable"><InspectionPanel onPause={training.pause} /></OptionalView></section>}
-            </ErrorBoundary>
-        </TabPanels>
+    const workspace = <div key="workspace" className="atelier-workspace" hidden={!onPlayground}>
+        {showPlay && <ErrorBoundary title="Workspace unavailable" description="This view could not render. Your experiment remains available in the Lab.">
+            <PlayWorkspace layout={layout} overlay={overlay} selection={selection} />
+        </ErrorBoundary>}
+        <Lab section={lab} prediction={<LivePrediction overlay={overlay} picture={labAlone} details />} draft={draft} training={training} saveController={saveController}
+            regression={regression} onSection={openLab} onClose={closeLab} onTryVariation={tryVariation} />
     </div>;
-    const savedRuns = (savedVisited || destination === 'saved-runs') && <div key="saved-runs" hidden={destination !== 'saved-runs'}><OptionalView title="Saved runs unavailable"><RunHistoryPanel saveController={saveController} saveFocusRequest={saveFocusRequest} onTryVariation={tryVariation} variationDisabled={draft.busy} /></OptionalView></div>;
-    const lessonHost = (lessonsVisited || destination === 'lessons') && <div key="lesson" ref={lessonHostRef} className={lessonAbove ? 'atelier-lesson-host atelier-lesson-host--above' : 'atelier-lesson-host'} hidden={destination !== 'lessons' && !activeLessonId}><OptionalView title="Lessons unavailable"><GuidedLessonPanel onNavigate={requestGuardedNavigation} onReset={stableReset} onHighlightChange={setLessonHighlight} /></OptionalView></div>;
-    return <div className="atelier" data-workspace={workspaceTab} data-destination={destination} data-short-viewport={viewport.short || undefined} ref={backgroundRef} data-lesson-highlight={lessonHighlight ?? undefined}>
+    const lessonHost = (lessonsVisited || !onPlayground) && <div key="lesson" ref={lessonHostRef} className={lessonAbove ? 'atelier-lesson-host atelier-lesson-host--above' : 'atelier-lesson-host'} hidden={onPlayground && !activeLessonId}><OptionalView title="Lessons unavailable"><GuidedLessonPanel onNavigate={requestGuardedNavigation} onReset={stableReset} onHighlightChange={setLessonHighlight} /></OptionalView></div>;
+    return <div className="atelier" data-destination={destination} data-lab={lab ?? undefined} data-short-viewport={viewport.short || undefined} ref={backgroundRef} data-lesson-highlight={lessonHighlight ?? undefined}>
         <a className="skip-link" href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>Skip to main content</a>
         <TrainingAnnouncements />
-        <AtelierHeader destination={destination} onNavigate={(next) => navigate(next)} onUtility={openUtility} />
-        <main data-guided={activeLessonId && destination === 'playground' ? 'true' : undefined} id="main-content" tabIndex={-1} className="atelier-main" aria-label="Neural network playground workspace">
-            <div className="atelier-heading"><div><h1>{heading}</h1>{description ? <p>{description}</p> : <LearningStatus />}</div>{destination === 'playground' && <div className="atelier-heading-actions"><button type="button" onClick={shareSetup}>Share setup</button><button type="button" onClick={openSaveRun}>Save run…</button></div>}</div>
-            {destination === 'playground' && urlSyncNotice && <div className="atelier-notice"><p role="status">{urlSyncNotice}</p><button type="button" onClick={() => usePlaygroundStore.getState().syncToUrl()}>Retry address update</button></div>}
+        <AtelierHeader destination={destination} labOpen={lab !== null}
+            onPlay={closeLab}
+            onLab={() => { if (lab === null) openLab('setup'); else closeLab(); }}
+            onShare={() => openLab('code')}
+            onLessons={() => leaveSetup(() => useLayoutStore.getState().navigate('lessons'))}
+            onHelp={() => setHelpOpen(true)} />
+        <main data-guided={activeLessonId && onPlayground ? 'true' : undefined} id="main-content" tabIndex={-1} className="atelier-main" aria-label="Neural network playground workspace">
+            <div className="atelier-heading">{onPlayground
+                ? <><h1 className={labAlone ? 'sr-only' : undefined}>{task ? DATASET_QUESTIONS[task.dataset] : 'Experiment'}</h1>{!labAlone && <LearningStatus />}</>
+                : <><h1>Learn by experimenting</h1><p>Small experiments. Ideas that become visible.</p></>}</div>
+            {onPlayground && urlSyncNotice && <div className="atelier-notice"><p role="status">{urlSyncNotice}</p><button type="button" onClick={() => usePlaygroundStore.getState().syncToUrl()}>Retry address update</button></div>}
             {configError && <div className="atelier-notice" role="alert"><p>{configError}</p><button type="button" onClick={() => useTrainingStore.getState().retryConfigSync()}>Retry configuration</button></div>}
-            <AtelierTransport training={training} onCheckpoints={() => openUtility('checkpoints')} />
             <div className="atelier-workspace-layout">
-                {lessonFirst ? [lessonHost, workspace, savedRuns] : [workspace, savedRuns, lessonHost]}
+                {lessonFirst ? [lessonHost, workspace] : [workspace, lessonHost]}
             </div>
         </main>
-        <footer className="atelier-footer"><span>NN·FORGE · Experiments stay in your browser</span><span>Data → network → prediction</span></footer>
-        {!workerError && !pendingNavigation && utility && <Dialog title={utility === 'exports' ? 'Export / import' : utility === 'checkpoints' ? 'Session checkpoints' : utility === 'preferences' ? 'Guidance' : 'Shortcuts & help'} onClose={() => setUtility(null)}>
-            {utility === 'checkpoints' && <OptionalView title="Checkpoints unavailable"><CheckpointPanel training={training} /></OptionalView>}
-            {utility === 'exports' && <>
-                <Tabs<'setup' | 'code'> panelPrefix="export" label="Export type" items={EXPORT_TABS} value={exportTab} onChange={setExportTab} />
-                <TabPanels panelPrefix="export" items={EXPORT_TABS} value={exportTab} tabIndex={0}>
-                    <OptionalView title="Export view unavailable">{exportTab === 'setup' ? <ConfigPanel onReset={stableReset} /> : <CodeExportPanel />}</OptionalView>
-                </TabPanels>
-            </>}
-            {utility === 'preferences' && <><p>Choose how much explanation appears alongside the controls. Every feature remains available.</p><label htmlFor="atelier-guidance">Explanation density</label><select id="atelier-guidance" value={audienceMode} onChange={(event) => useLayoutStore.getState().setAudienceMode(event.target.value as 'beginner'|'explore'|'lab')}><option value="beginner">More</option><option value="explore">Standard</option><option value="lab">Compact</option></select></>}
-            {utility === 'help' && <div className="atelier-help"><p>Build a dataset and network in Setup, apply the recipe, then train and inspect the results. Training continues when you change views.</p><dl>{TRAINING_SHORTCUTS.map((shortcut) => <div key={shortcut.code}><dt><kbd>{shortcut.label}</kbd></dt><dd>{shortcut.description}</dd></div>)}</dl><p>Shortcuts are inactive while editing fields or using a menu or dialog. Step is available while paused.</p><p>Saved runs hold evaluated evidence. Applying a saved recipe starts a fresh model; session checkpoints restore parameters and optimizer state. Eligible checkpoints can branch into a new run with seeded replay.</p><OptionalView title="Concept library unavailable"><ConceptLibrary /></OptionalView></div>}
+        <PlayBar training={training} />
+        {!workerError && !pendingNavigation && helpOpen && <Dialog title="Shortcuts & help" onClose={() => setHelpOpen(false)}>
+            <div className="atelier-help"><p>Press play and watch the network learn. Open the Lab to change the dots, the network or how it learns, and to see exact numbers. Training continues when you change views.</p><dl>{TRAINING_SHORTCUTS.map((shortcut) => <div key={shortcut.code}><dt><kbd>{shortcut.label}</kbd></dt><dd>{shortcut.description}</dd></div>)}</dl><p>Shortcuts are inactive while editing fields or using a menu or dialog. Step is available while paused.</p><p>Saved runs hold evaluated evidence. Applying a saved recipe starts a fresh model; session checkpoints restore parameters and optimizer state. Eligible checkpoints can branch into a new run with seeded replay.</p><OptionalView title="Concept library unavailable"><ConceptLibrary /></OptionalView></div>
         </Dialog>}
         {!workerError && pendingNavigation && <Dialog title="Apply your setup changes?" onClose={() => { if (!draft.busy) setPendingNavigation(null); }} alert>
-            <p>You have one shared draft across Dataset, Network, and Training. Apply it before leaving, discard it, or stay to keep editing.</p>
+            <p>Your setup has changes that are not applied yet. Apply them before leaving, discard them, or stay to keep editing.</p>
             {draft.error && <div role="alert" className="atelier-error"><p>{draft.error}</p>{draft.submitted && <button type="button" onClick={draft.commands.retry}>Retry configuration</button>}</div>}
             <div className="atelier-dialog-actions"><button type="button" disabled={draft.busy || draft.submitted} onClick={() => setPendingNavigation(null)}>Stay</button><button type="button" disabled={draft.busy || draft.submitted} onClick={() => { draft.commands.cancel(); const action = pendingNavigation; setPendingNavigation(null); action(); }}>Discard changes</button><button type="button" className="atelier-primary" disabled={!draft.canApply} onClick={() => { void draft.commands.apply(); }}>Apply changes</button></div>
         </Dialog>}
@@ -317,26 +200,20 @@ function AtelierShell() {
     </div>;
 }
 
-interface NetworkWorkspaceProps extends Omit<AtelierNetworkProps, 'graph' | 'prediction'> {
-    selection: NetworkSelectionState;
-    overlay: DecisionOverlayPreference;
-}
-
 // Controller state stays with the shell while frame subscriptions follow the evidence views.
-function NetworkWorkspace({ selection, overlay, ...view }: NetworkWorkspaceProps) {
-    const graph = useNetworkSelectionModel(selection, view.layout !== 'compact' || view.region === 'network');
-    return <AtelierNetwork {...view} graph={graph} prediction={<PredictionWorkspace overlay={overlay} />} />;
+function PlayWorkspace({ layout, selection, overlay }: { layout: PlayProps['layout']; selection: NetworkSelectionState; overlay: DecisionOverlayPreference }) {
+    const graph = useNetworkSelectionModel(selection, true);
+    return <Play layout={layout} graph={graph} prediction={<LivePrediction overlay={overlay} />} />;
 }
 
-const PredictionWorkspace = memo(function PredictionWorkspace({ overlay, details = false }: { overlay: DecisionOverlayPreference; details?: boolean }) {
+const LivePrediction = memo(function LivePrediction(props: { overlay: DecisionOverlayPreference; picture?: boolean; details?: boolean }) {
     const status = useTrainingStore(selectDatasetPlotStatus);
     if (status !== 'ready') return <DatasetPlotStatus className="decision-boundary" status={status} />;
-    return <PredictionEvidence overlay={overlay} details={details} />;
+    return <ReadyPrediction {...props} />;
 });
 
-function PredictionEvidence({ overlay, details }: { overlay: DecisionOverlayPreference; details: boolean }) {
-    const boundary = useDecisionBoundaryController(overlay);
-    return <AtelierPrediction boundary={boundary} details={details} />;
+function ReadyPrediction({ overlay, picture, details }: { overlay: DecisionOverlayPreference; picture?: boolean; details?: boolean }) {
+    return <Prediction controller={useDecisionBoundaryController(overlay)} picture={picture} details={details} />;
 }
 
 function TrainingAnnouncements() {

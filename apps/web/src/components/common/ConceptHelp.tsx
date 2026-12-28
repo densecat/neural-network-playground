@@ -5,7 +5,6 @@ import {
     type ConceptId,
     type ConceptUiTarget,
 } from '../../concepts/conceptCatalog.ts';
-import type { GuidanceLevel } from '../../productShell/audienceProfiles.ts';
 
 const TARGET_LABELS: Readonly<Record<ConceptUiTarget, string>> = Object.freeze({
     presets: 'Presets',
@@ -17,14 +16,13 @@ const TARGET_LABELS: Readonly<Record<ConceptUiTarget, string>> = Object.freeze({
     boundary: 'Boundary',
     loss: 'Loss',
     confusion: 'Confusion',
-    inspection: 'Inspect',
+    inspection: 'Under the hood',
     code: 'Code',
     history: 'History',
 });
 
 export interface ConceptHelpProps {
     readonly conceptId: ConceptId;
-    readonly guidanceLevel: GuidanceLevel;
     readonly onNavigateToTarget?: (target: ConceptUiTarget) => void;
     readonly className?: string;
 }
@@ -34,7 +32,6 @@ function focusViewportHelp(node: HTMLSpanElement | null) { node?.focus(); }
 
 export function ConceptHelp({
     conceptId,
-    guidanceLevel,
     onNavigateToTarget,
     className,
 }: ConceptHelpProps) {
@@ -48,8 +45,6 @@ export function ConceptHelp({
         return null;
     }
 
-    const showExtended = guidanceLevel !== 'compact' && Boolean(entry.extendedExplanation);
-    const showExamples = guidanceLevel === 'high' && Boolean(entry.examples?.length);
     const uiTarget = entry.uiTarget;
     const relatedEntries = entry.related.flatMap((relatedId) => {
         const relatedEntry = getConceptById(relatedId);
@@ -90,18 +85,8 @@ export function ConceptHelp({
                 Difficulty: {entry.difficulty[0].toUpperCase() + entry.difficulty.slice(1)}
             </span>
             <span className="concept-help__definition">{entry.plainDefinition}</span>
-            {showExtended ? (
+            {entry.extendedExplanation ? (
                 <span className="concept-help__extended">{entry.extendedExplanation}</span>
-            ) : null}
-            {showExamples ? (
-                <span className="concept-help__examples">
-                    <strong>Examples</strong>
-                    <span role="list">
-                        {entry.examples?.map((example) => (
-                            <span key={example} role="listitem">{example}</span>
-                        ))}
-                    </span>
-                </span>
             ) : null}
             {relatedEntries.length > 0 ? (
                 <span className="concept-help__related">

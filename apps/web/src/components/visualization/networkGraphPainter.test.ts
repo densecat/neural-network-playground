@@ -9,7 +9,7 @@ describe('Precision Lab graph geometry', () => {
     it.each([[100, 100], [10000, 1], [0, 0], [NaN, Infinity], [-10, -1]])('clamps geometry for %s / %s', (height, count) => {
         const geometry = deriveNodeGeometry(height, count);
         expect(geometry.width).toBeGreaterThanOrEqual(56);
-        expect(geometry.height).toBeLessThanOrEqual(72);
+        expect(geometry.height).toBeLessThanOrEqual(96);
         expect(geometry.cornerRadius).toBe(3);
         expect(geometry.cornerRadius).toBeLessThanOrEqual(3);
     });

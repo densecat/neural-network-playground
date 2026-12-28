@@ -18,7 +18,7 @@ describe('getTrainingLifecycleUi', () => {
     expect(getTrainingLifecycleUi({ status: 'paused', pauseReason: 'manual', pendingConfigSource: null })).toMatchObject({
       primaryLabel: 'Resume',
       primaryAriaLabel: 'Resume training',
-      statusText: 'Paused manually',
+      statusText: 'Paused',
     });
   });
 

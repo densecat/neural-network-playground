@@ -9,18 +9,14 @@ interface FocusOptions {
 export function focusExplanationActionTarget(panelId: RelatedPanelId, { root = document, scheduleFocus = requestAnimationFrame }: FocusOptions = {}) {
     const state = useLayoutStore.getState();
     let selector: string;
-    if (panelId === 'config' || panelId === 'code') {
-        state.requestExport(panelId === 'code' ? 'code' : 'setup');
-        selector = '.atelier-dialog';
-    } else if (panelId === 'history') {
-        state.navigate('saved-runs'); selector = '#main-content';
-    } else if (['presets','data','features','network','hyperparams'].includes(panelId)) {
-        state.openSetup(panelId === 'hyperparams' ? 'training' : panelId === 'network' || panelId === 'features' ? 'network' : 'dataset');
-        selector = '.atelier-setup-tabs [aria-current="page"]';
-    } else {
-        state.navigate('playground', panelId === 'inspection' ? 'inspect' : 'results');
-        if (panelId !== 'inspection') state.setResultsTab(panelId === 'loss' ? 'learning' : panelId === 'confusion' ? 'errors' : 'boundary');
-        selector = panelId === 'inspection' ? '#workspace-tab-inspect' : '[aria-label="Results views"] [aria-selected="true"]';
+    if (panelId === 'config' || panelId === 'code') { state.openLab('code'); selector = '#lab-tab-code'; }
+    else if (panelId === 'history') { state.openLab('saved'); selector = '#lab-tab-saved'; }
+    else if (panelId === 'inspection') { state.openLab('hood'); selector = '#lab-tab-hood'; }
+    else if (panelId === 'boundary' || panelId === 'loss' || panelId === 'confusion') { state.openLab('numbers'); selector = `#lab-${panelId}`; }
+    else {
+        const part = panelId === 'hyperparams' ? 'training' : panelId === 'network' || panelId === 'features' ? 'network' : 'dataset';
+        state.openSetup(part);
+        selector = `#setup-${part}`;
     }
     scheduleFocus(() => root.querySelector<HTMLElement>(selector)?.focus());
 }
