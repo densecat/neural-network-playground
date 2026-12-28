@@ -189,7 +189,11 @@ function AtelierShell() {
     }, [lessonFirst]);
     // Starting or resuming a lesson from further down the page brings its step into view.
     useEffect(() => {
-        if (lessonAbove && destination === 'playground') lessonHostRef.current?.scrollIntoView?.({ block: 'nearest' });
+        const host = lessonHostRef.current;
+        if (!host || !activeLessonId || destination !== 'playground') return;
+        if (lessonAbove) host.scrollIntoView?.({ block: 'nearest' });
+        // Beside the workspace the panel is tall, so only its top edge matters.
+        else if (viewport.width >= 1200 && host.getBoundingClientRect().top < 0) host.scrollIntoView?.({ block: 'start' });
     }, [activeLessonId, destination]); // eslint-disable-line react-hooks/exhaustive-deps -- resizing must not scroll
     const stackedGraph = viewport.width < 1200 || activeLessonId !== null;
     const networkLayout = viewport.compact ? 'compact' : stackedGraph ? 'stacked' : 'wide';

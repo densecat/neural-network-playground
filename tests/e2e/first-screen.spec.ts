@@ -178,3 +178,16 @@ test('a lesson started on a phone leads the workspace and keeps its state', asyn
     await panel.getByRole('button', { name: 'Expand guided lesson drawer' }).click();
     await expect(panel.getByText(/^Step 2 of/)).toBeVisible();
 });
+
+test('starting a lesson from down the page shows its first step at 1440px', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('./');
+    await ready(page);
+    await page.getByRole('button', { name: 'Lessons', exact: true }).click();
+    await page.getByRole('button', { name: /Circle With One Hidden Layer/ }).click();
+    const start = page.getByRole('button', { name: 'Start lesson and reset' });
+    await start.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await start.click();
+    await expect(page.getByRole('heading', { name: 'Read the circle shape' })).toBeInViewport({ ratio: 1 });
+});
