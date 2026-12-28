@@ -18,7 +18,7 @@ describe('Atelier navigation', () => {
         const legacy = JSON.stringify({state:{view,activeRecipeSection:recipe,activeEvidenceView:evidence,codeExportTab:'numpy',lessonCueDismissed:true},version:0});
         window.localStorage.setItem(LEGACY_LAYOUT_STORAGE_KEY,legacy);
         const store = createLayoutStore();
-        expect(store.getState()).toMatchObject({workspaceTab,setupTab,resultsTab,codeExportTab:'numpy',lessonCueDismissed:true});
+        expect(store.getState()).toMatchObject({workspaceTab,setupTab,resultsTab,codeExportTab:'numpy'});
         store.getState().navigate('lessons');
         expect(window.localStorage.getItem(LEGACY_LAYOUT_STORAGE_KEY)).toBe(legacy);
         expect(window.localStorage.getItem(LAYOUT_STORAGE_KEY)).not.toBeNull();

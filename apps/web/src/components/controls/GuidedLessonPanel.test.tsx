@@ -52,8 +52,6 @@ function resetLayout() {
 
         activeLessonId: null,
         activeLessonStepIndex: null,
-        lessonCueDismissed: false,
-        hasStartedLesson: false,
     });
 }
 

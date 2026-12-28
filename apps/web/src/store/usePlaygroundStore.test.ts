@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-    DEFAULT_EXPERIMENT_DOCUMENT,
+    STARTER_EXPERIMENT_DOCUMENT,
     PREPARED_PRESETS,
     decodeExperimentUrl,
     encodeExperimentUrl,
@@ -448,12 +448,12 @@ describe('strict initialization and URL state', () => {
         ]));
     });
 
-    it('prepares the V2 default only for an exactly empty hash', async () => {
+    it('prepares the starter only for an exactly empty hash', async () => {
         const initial = await initializePlaygroundStateFromHash('');
 
         expect(initial.access.status).toBe('ready');
         expect(initial.access.status === 'ready' ? initial.access.prepared.document : null)
-            .toEqual(DEFAULT_EXPERIMENT_DOCUMENT);
+            .toEqual(STARTER_EXPERIMENT_DOCUMENT);
     });
 
     it('prepares an exact strict V2 URL', async () => {
@@ -608,7 +608,7 @@ describe('strict initialization and URL state', () => {
 
         expect(result.ok).toBe(true);
         expect(store.getState().access.status).toBe('ready');
-        expect(window.location.hash).toBe(encodeExperimentUrl(DEFAULT_EXPERIMENT_DOCUMENT));
+        expect(window.location.hash).toBe(encodeExperimentUrl(STARTER_EXPERIMENT_DOCUMENT));
         expect(store.getState()).not.toHaveProperty('incompatibleSource');
     });
 

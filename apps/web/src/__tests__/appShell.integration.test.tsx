@@ -189,8 +189,6 @@ describe('App shell integration', () => {
 
             activeLessonId: null,
             activeLessonStepIndex: null,
-            lessonCueDismissed: false,
-            hasStartedLesson: false,
         });
         useExperimentMemoryStore.setState({
             hydrationStatus: 'ready',
@@ -205,7 +203,7 @@ describe('App shell integration', () => {
     });
 
     it.each(['setup', 'network', 'results', 'inspect'] as const)('has no axe violations in the %s workspace', async (workspaceTab) => {
-        useLayoutStore.setState({ workspaceTab, lessonCueDismissed: true });
+        useLayoutStore.setState({ workspaceTab });
         const { container } = render(<App />);
         if (workspaceTab === 'inspect') await screen.findByText('Mock Inspection');
         expect((await axe(container)).violations).toEqual([]);
@@ -275,20 +273,6 @@ describe('App shell integration', () => {
         expect(usePlaygroundStore.getState().demand).toMatchObject({needDecisionBoundary:false,needNeuronGrids:false,needLayerStats:false,needActivationHistograms:false,needConfusionMatrix:false});
     });
 
-    it('offers first-visit lessons after hydration and persists dismissal without starting training', async () => {
-        useExperimentMemoryStore.setState({hydrationStatus:'loading'});
-        const user = userEvent.setup(); render(<App />);
-        expect(screen.queryByRole('complementary', {name:'Getting started'})).not.toBeInTheDocument();
-        act(() => useExperimentMemoryStore.setState({hydrationStatus:'ready'}));
-        expect(screen.getByRole('complementary', {name:'Getting started'})).toBeInTheDocument();
-        const access = usePlaygroundStore.getState().access;
-        await user.click(screen.getByRole('button', {name:'Dismiss lesson suggestion'}));
-        expect(useLayoutStore.getState().lessonCueDismissed).toBe(true);
-        expect(usePlaygroundStore.getState().access).toBe(access);
-        expect(trainingMock.play).not.toHaveBeenCalled();
-        expect(trainingMock.reset).not.toHaveBeenCalled();
-    });
-
     it('guards a shared draft on navigation and cancels all unsubmitted edits together', async () => {
         const user = userEvent.setup(); render(<App />);
         const access = usePlaygroundStore.getState().access;
@@ -340,7 +324,7 @@ describe('App shell integration', () => {
         usePlaygroundStore.setState({access:{status:'ready',prepared}});
         useTrainingStore.setState({status:'paused',pauseReason:'manual',trainedRecipe:prepared.document.recipe,trainedRecipeFingerprint:prepared.identities.recipeFingerprint,latestLiveSignal:liveSignal,latestEvaluation,checkpointTimeline:timeline});
         useExperimentMemoryStore.setState({records});
-        useLayoutStore.setState({codeExportTab:'numpy',lessonCueDismissed:true});
+        useLayoutStore.setState({codeExportTab:'numpy'});
         window.history.replaceState(null,'',encodeExperimentUrl(prepared.document));
         const hash = window.location.hash;
         render(<App />);

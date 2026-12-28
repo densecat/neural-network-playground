@@ -67,9 +67,8 @@ and Inspect for paused diagnostics. Saved runs and Lessons are separate header
 destinations. The utility menu contains exports/imports, checkpoints, guidance,
 and help. Switching views or themes preserves the active training run.
 
-For a first experiment, choose **Train a single neuron** in Getting started.
-Apply the seeded setup, open **Results → Prediction**, and press **Step** three
-times to see the initially uniform prediction field separate into two colors.
+Press **Play** first: the starting experiment closes a fence around the blue dots
+within a few seconds. The line under the headline says how it is going.
 
 To compare training durations from the same model, pause training, open
 **Checkpoints**, choose a checkpoint and enter an optimizer-step budget.

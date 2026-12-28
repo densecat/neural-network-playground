@@ -82,28 +82,6 @@ for (const theme of ['light', 'dark'] as const) {
     });
 }
 
-for (const viewport of [{ width: 1280, height: 720 }, { width: 1437, height: 742 }, { width: 390, height: 844 }]) {
-    test(`first-visit lesson invitation works at ${viewport.width}x${viewport.height}`, async ({ page }) => {
-        await page.setViewportSize(viewport);
-        await page.goto('./');
-        await ready(page);
-        await expect(page.getByRole('tablist', { name: 'Experiment workspace' }).getByRole('tab', { name: 'Network', exact: true })).toHaveAttribute('aria-selected', 'true');
-        const cue = page.getByRole('complementary', { name: 'Getting started' });
-        const start = cue.getByRole('button', { name: 'Explore lessons', exact: true });
-        const dismiss = cue.getByRole('button', { name: 'Dismiss lesson suggestion', exact: true });
-        await expectControlContained(start, cue, 'Explore lessons');
-        await expectControlContained(dismiss, cue, 'Dismiss suggestion');
-        await start.click();
-        await expect(page.getByRole('heading', { name: 'Learn by experimenting' })).toBeVisible();
-        await page.getByRole('button', { name: 'Playground', exact: true }).click();
-        await dismiss.click();
-        await expect(cue).toHaveCount(0);
-        await page.reload();
-        await ready(page);
-        await expect(cue).toHaveCount(0);
-    });
-}
-
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 900 }, { width: 768, height: 900 }, { width: 390, height: 844 }, { width: 360, height: 800 }]) {
     test(`visible graph artifacts and training layout stay stable at ${viewport.width}x${viewport.height}`, async ({ page, browserName }, info) => {
         await page.setViewportSize(viewport);
@@ -112,7 +90,6 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 900
         page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
         await page.goto('./');
         await ready(page);
-        await page.getByRole('button', { name: 'Dismiss lesson suggestion' }).click();
         const initial = await identity(page);
         const boundary = page.locator('[data-decision-boundary-canvas]');
         const graph = page.getByRole('img', { name: 'Neural network graph', exact: true });

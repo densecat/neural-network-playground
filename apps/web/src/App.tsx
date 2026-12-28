@@ -2,7 +2,6 @@
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useCallback, useState, type ComponentType, type ReactNode } from 'react';
 import { DEFAULT_DEMAND, type ExperimentRunRecordV2 } from '@nn-playground/shared';
 import { useLayoutStore } from './store/useLayoutStore.ts';
-import { useExperimentMemoryStore } from './store/experimentMemoryStore.ts';
 import { useTrainingStore } from './store/useTrainingStore.ts';
 import { selectCheckpointBranchComplete } from './store/evidenceSelectors.ts';
 import { usePlaygroundStore } from './store/usePlaygroundStore.ts';
@@ -10,13 +9,15 @@ import { useThemeEffect } from './store/theme.ts';
 import { useSaveCurrentRun } from './hooks/useSaveCurrentRun.ts';
 import { useTraining } from './hooks/useTraining.ts';
 import { useAtelierViewport } from './hooks/useAtelierViewport.ts';
-import { FIRST_RUN_EXERCISE, useRecipeDraft } from './hooks/useRecipeDraft.ts';
+import { useRecipeDraft } from './hooks/useRecipeDraft.ts';
 import { useExperimentMemoryStorageSync } from './hooks/useExperimentMemoryStorageSync.ts';
 import { useNetworkSelectionModel, useNetworkSelectionState, type NetworkSelectionState } from './components/visualization/useNetworkSelectionController.ts';
 import { useDecisionBoundaryController, useDecisionOverlayPreference, type DecisionOverlayPreference } from './components/visualization/useDecisionBoundaryController.ts';
 import { AtelierHeader } from './components/atelier/AtelierHeader.tsx';
 import { AtelierNetwork, type AtelierNetworkProps, type NetworkRegion } from './components/atelier/AtelierNetwork.tsx';
 import { AtelierPrediction, DatasetPlotStatus, selectDatasetPlotStatus } from './components/atelier/AtelierPrediction.tsx';
+import { LearningStatus } from './components/atelier/LearningStatus.tsx';
+import { DATASET_QUESTIONS } from './components/atelier/describeLearning.ts';
 import { AtelierTransport, EvidenceMetrics, getTrainingUnavailableReason } from './components/atelier/AtelierTransport.tsx';
 import { SetupEditor } from './components/atelier/setup/SetupEditor.tsx';
 import { CheckpointPanel } from './components/atelier/CheckpointPanel.tsx';
@@ -96,14 +97,9 @@ function AtelierShell() {
     const inspectTab = useLayoutStore((s) => s.inspectTab);
     const audienceMode = useLayoutStore((s) => s.audienceMode);
     const activeLessonId = useLayoutStore((s) => s.activeLessonId);
-    const cueDismissed = useLayoutStore((s) => s.lessonCueDismissed);
-    const hasStartedLesson = useLayoutStore((s) => s.hasStartedLesson);
-    const recordsReady = useExperimentMemoryStore((s) => s.hydrationStatus === 'ready');
-    const hasRecords = useExperimentMemoryStore((s) => s.records.length > 0);
     const configError = useTrainingStore((s) => s.configError);
     const workerError = useTrainingStore((s) => s.workerError);
     const task = usePlaygroundStore((s) => s.access.status === 'ready' ? s.access.prepared.document.recipe.task : null);
-    const preparing = usePlaygroundStore((s) => s.preparation.status === 'preparing');
     const urlSyncNotice = usePlaygroundStore((s) => s.urlSyncNotice);
     const [utility, setUtility] = useState<UtilitySurface>(null);
     const [pendingNavigation, setPendingNavigation] = useState<(() => void) | null>(null);
@@ -114,13 +110,6 @@ function AtelierShell() {
     const [exportTab, setExportTab] = useState<'setup' | 'code'>('setup');
     const exportRequest = useLayoutStore((state) => state.exportRequest);
     const backgroundRef = useRef<HTMLDivElement>(null);
-    const focusExercise = useRef(false);
-    const focusExerciseHeading = useCallback((heading: HTMLHeadingElement | null) => {
-        if (heading && focusExercise.current) {
-            focusExercise.current = false;
-            heading.focus();
-        }
-    }, []);
     const draftRef = useRef(draft);
     draftRef.current = draft;
     const trainingRef = useRef(training);
@@ -144,12 +133,6 @@ function AtelierShell() {
         if (destination === 'playground' && workspaceTab === 'setup') requestGuardedNavigation(action); else action();
     };
     const openSetup = useCallback((tab: SetupTab) => { setUtility(null); useLayoutStore.getState().openSetup(tab); }, []);
-    const startExercise = () => {
-        if (draft.commands.firstExercise()) {
-            focusExercise.current = true;
-            openSetup('dataset');
-        }
-    };
     const tryVariation = useCallback((record: ExperimentRunRecordV2) => {
         requestGuardedNavigation(() => {
             if (draftRef.current.commands.variation(record)) openSetup('training');
@@ -239,27 +222,13 @@ function AtelierShell() {
         }
     }, [pendingNavigation, draft.dirty, draft.submitted, draft.error]);
 
-    const dataset = task?.dataset ?? 'Experiment';
-    const heading = destination === 'saved-runs' ? 'Saved runs' : destination === 'lessons' ? 'Learn by experimenting' : `${dataset.charAt(0).toUpperCase()}${dataset.slice(1)} experiment`;
-    const description = destination === 'saved-runs' ? 'Keep the evidence. Compare what changed.' : destination === 'lessons' ? 'Small experiments. Ideas that become visible.' : 'Shape a network. Watch it learn.';
+    const heading = destination === 'saved-runs' ? 'Saved runs' : destination === 'lessons' ? 'Learn by experimenting' : task ? DATASET_QUESTIONS[task.dataset] : 'Experiment';
+    const description = destination === 'saved-runs' ? 'Keep the evidence. Compare what changed.' : destination === 'lessons' ? 'Small experiments. Ideas that become visible.' : null;
     const workspace = destination === 'playground' && <div key="workspace" className="atelier-workspace">
         <Tabs panelPrefix="workspace" label="Experiment workspace" items={WORKSPACE_TABS} value={workspaceTab} onChange={(tab) => navigate('playground',tab)} />
-        {workspaceTab === 'network' && recordsReady && !hasRecords && !cueDismissed && !hasStartedLesson && !activeLessonId && <aside className="atelier-notice atelier-invitation" aria-label="Getting started">
-            <p>Start small. Follow a guided experiment.</p>
-            {!draft.isFirstExercise && <button type="button" onClick={startExercise} disabled={preparing || draft.busy || draft.dirty || !draft.recipe}>{FIRST_RUN_EXERCISE.title}</button>}
-            <button type="button" onClick={() => navigate('lessons')}>Explore lessons</button>
-            <button type="button" aria-label="Dismiss lesson suggestion" onClick={() => useLayoutStore.getState().dismissLessonCue()}>Not now</button>
-        </aside>}
         <TabPanels panelPrefix="workspace" items={WORKSPACE_TABS} value={workspaceTab} className="atelier-tab-content">
             <ErrorBoundary title="Workspace unavailable" description="This view could not render. Your experiment remains available in the other views.">
-            {workspaceTab === 'setup' && <>
-                {draft.isFirstExercise && <section className="atelier-section" aria-labelledby="first-exercise-title">
-                    <h2 id="first-exercise-title" ref={focusExerciseHeading} tabIndex={-1}>{FIRST_RUN_EXERCISE.title}</h2>
-                    {draft.dirty && <p>Choose Apply changes to start this exercise, or Cancel to keep your current setup.</p>}
-                    <p>{FIRST_RUN_EXERCISE.instructions}</p>
-                </section>}
-                <SetupEditor controller={draft} tab={setupTab} onTabChange={(tab) => useLayoutStore.getState().setSetupTab(tab)} />
-            </>}
+            {workspaceTab === 'setup' && <SetupEditor controller={draft} tab={setupTab} onTabChange={(tab) => useLayoutStore.getState().setSetupTab(tab)} />}
             {workspaceTab === 'network' && <>
                 <NetworkWorkspace
                     layout={networkLayout}
@@ -319,7 +288,7 @@ function AtelierShell() {
         <TrainingAnnouncements />
         <AtelierHeader destination={destination} onNavigate={(next) => navigate(next)} onUtility={openUtility} />
         <main data-guided={activeLessonId && destination === 'playground' ? 'true' : undefined} id="main-content" tabIndex={-1} className="atelier-main" aria-label="Neural network playground workspace">
-            <div className="atelier-heading"><div><h1>{heading}</h1><p>{description}</p></div>{destination === 'playground' && <div className="atelier-heading-actions"><button type="button" onClick={shareSetup}>Share setup</button><button type="button" onClick={openSaveRun}>Save run…</button></div>}</div>
+            <div className="atelier-heading"><div><h1>{heading}</h1>{description ? <p>{description}</p> : <LearningStatus />}</div>{destination === 'playground' && <div className="atelier-heading-actions"><button type="button" onClick={shareSetup}>Share setup</button><button type="button" onClick={openSaveRun}>Save run…</button></div>}</div>
             {destination === 'playground' && urlSyncNotice && <div className="atelier-notice"><p role="status">{urlSyncNotice}</p><button type="button" onClick={() => usePlaygroundStore.getState().syncToUrl()}>Retry address update</button></div>}
             {configError && <div className="atelier-notice" role="alert"><p>{configError}</p><button type="button" onClick={() => useTrainingStore.getState().retryConfigSync()}>Retry configuration</button></div>}
             <AtelierTransport training={training} onCheckpoints={() => openUtility('checkpoints')} />

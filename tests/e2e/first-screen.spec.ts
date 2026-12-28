@@ -15,7 +15,7 @@ for (const theme of ['light', 'dark'] as const) {
     test(`a first visit at 1440x900 shows training, the readout and all three plots in ${theme}`, async ({ page }) => {
         await load(page, 1440, 900);
         await page.getByLabel('Color theme').selectOption(theme);
-        await expect(page.getByRole('complementary', { name: 'Getting started' })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: 'Can it fence in the blue dots?' })).toBeVisible();
         await expect(readout(page)).toContainText(/Test loss\d\.\d{4}/);
         const targets = [
             page.getByRole('button', { name: 'Play training', exact: true }),
@@ -30,10 +30,9 @@ for (const theme of ['light', 'dark'] as const) {
         for (const target of targets) await expect(target).toBeInViewport({ ratio: 0.999 });
         expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
-        // One slim row for the heading, and one line for the invitation.
+        // One slim row for the heading.
         const row = async (selector: string) => (await page.locator(selector).boundingBox())!.height;
         expect(await row('.atelier-heading')).toBeLessThanOrEqual(48);
-        expect(await row('.atelier-invitation')).toBeLessThanOrEqual(52);
     });
 }
 
@@ -104,19 +103,17 @@ for (const width of [320, 390, 768, 1024]) {
     test(`the first screen does not overflow at ${width}px and keeps 44px controls`, async ({ page }) => {
         await load(page, width, 844);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
-        // Title and actions share one row from a common phone width upwards.
-        if (width >= 390) expect((await page.locator('.atelier-heading').boundingBox())!.height).toBeLessThanOrEqual(48);
+        // The question and the actions share one row from a tablet upwards, and take two on a phone.
+        if (width >= 390) expect((await page.locator('.atelier-heading').boundingBox())!.height).toBeLessThanOrEqual(width >= 768 ? 48 : 96);
         await page.getByRole('button', { name: 'Play training', exact: true }).click();
         await expect(readout(page)).toContainText('at step');
         expect(await overflow(page)).toBeLessThanOrEqual(0);
-        const controls = page.locator('.atelier-heading button, .atelier-transport button, .atelier-transport select, .atelier-invitation button');
+        const controls = page.locator('.atelier-heading button, .atelier-transport button, .atelier-transport select');
         for (const control of await controls.all()) {
             const box = (await control.boundingBox())!;
             expect(box.width).toBeGreaterThanOrEqual(44);
             expect(box.height).toBeGreaterThanOrEqual(44);
         }
-        const buttons = await page.locator('.atelier-invitation button').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().y));
-        if (width >= 390) expect(new Set(buttons).size).toBe(1);
     });
 }
 

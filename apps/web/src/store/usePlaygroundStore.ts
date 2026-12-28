@@ -1,7 +1,7 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import {
     DEFAULT_DEMAND,
-    DEFAULT_EXPERIMENT_DOCUMENT,
+    STARTER_EXPERIMENT_DOCUMENT,
     decodeExperimentUrl,
     encodeExperimentUrl,
     prepareExperimentDocument,
@@ -125,11 +125,15 @@ function exactCatalogEntry(entry: RecipeCatalogEntry): RecipeCatalogEntry | unde
     return resolved;
 }
 
+function decodeAddress(rawHash: string): SchemaResult<ValidatedExperimentDocumentV2> {
+    return rawHash === '' ? { ok: true, value: STARTER_EXPERIMENT_DOCUMENT } : decodeExperimentUrl(rawHash);
+}
+
 export async function initializePlaygroundStateFromHash(
     rawHash: string,
     prepare: PrepareExperiment = prepareExperimentDocument,
 ): Promise<PlaygroundStoreInitialization> {
-    const decoded = decodeExperimentUrl(rawHash);
+    const decoded = decodeAddress(rawHash);
     if (!decoded.ok) {
         return {
             prepare,
@@ -383,7 +387,7 @@ export function createPlaygroundStore(
             markIncompatible,
             startFresh: async () => {
                 const requestId = nextRequestId + 1;
-                const result = await replace(DEFAULT_EXPERIMENT_DOCUMENT);
+                const result = await replace(STARTER_EXPERIMENT_DOCUMENT);
                 if (result.ok) {
                     const { access, runRequestId } = get();
                     if (access.status !== 'ready' || runRequestId !== requestId) {
@@ -423,7 +427,7 @@ export function createPlaygroundStore(
             },
             loadFromUrl: async () => {
                 const raw = getRawExperimentHash(window.location.href);
-                const decoded = decodeExperimentUrl(raw);
+                const decoded = decodeAddress(raw);
                 if (!decoded.ok) {
                     markIncompatible({ kind: 'url', rawHash: raw }, decoded.issues);
                     return decoded;

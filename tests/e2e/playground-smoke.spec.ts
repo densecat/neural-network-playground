@@ -198,76 +198,14 @@ test('cross-tab saved-run memory follows native localStorage events', async ({ c
     expect(browserErrors.get(peer)).toEqual([]);
 });
 
-test('the single-neuron exercise previews and publishes a seeded recipe with visible learning in three steps', async ({ page }) => {
+test('the bare address opens an experiment that visibly learns', async ({ page }) => {
     await page.goto('./');
     await ready(page);
-    const original = await identity(page);
-    const invitation = page.getByRole('complementary', { name: 'Getting started' });
-    const start = invitation.getByRole('button', { name: 'Train a single neuron' });
-    await start.press('Enter');
-    const instructions = page.getByRole('region', { name: 'Train a single neuron' });
-    await expect(instructions.getByRole('heading')).toBeFocused();
-    await expect(instructions).toContainText('press Step three times');
-    const setup = page.getByRole('region', { name: 'Experiment setup' });
-    await expect(setup.getByRole('textbox', { name: 'Samples', exact: true })).toHaveValue('80');
-    await expect(setup.getByText('40 training · 40 test samples', { exact: true })).toBeVisible();
-    expect(await identity(page)).toEqual(original);
-
-    await setup.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(instructions).toBeHidden();
-    expect(await identity(page)).toEqual(original);
-    const tabs = page.getByRole('tablist', { name: 'Experiment workspace' });
-    await tabs.getByRole('tab', { name: 'Network', exact: true }).click();
-    await start.click();
-    const apply = setup.getByRole('button', { name: 'Apply changes', exact: true });
-    await apply.click();
-    await expect(setup).toHaveAttribute('aria-busy', 'false');
-    await expect(apply).toBeDisabled();
-    await expect(transport(page)).not.toHaveAttribute('data-model-generation', original.generation!);
-    await expect(transport(page)).toHaveAttribute('data-model-step', '0');
-    await expect(instructions).toContainText('press Step three times');
-    const applied = await identity(page);
-    const payload = new URLSearchParams(new URL(applied.url).hash.slice(1)).get('r');
-    expect(payload).not.toBeNull();
-    const { recipe } = JSON.parse(Buffer.from(payload!, 'base64url').toString('utf8'));
-    expect(recipe).toMatchObject({
-        task: { dataset: 'gauss', kind: 'binary-classification' },
-        data: { sampleCount: 80, trainFraction: 0.5, noise: 0, seed: 42 },
-        inputs: { featureIds: ['x', 'y'] },
-        model: { hiddenLayers: [], initialization: 'zeros', seed: 42 },
-        training: { batchSize: 40, learningRate: 3 },
-    });
-
-    await tabs.getByRole('tab', { name: 'Results', exact: true }).click();
-    const prediction = page.getByRole('tabpanel', { name: 'Prediction', exact: true });
-    const canvas = prediction.getByRole('img', { name: /Decision boundary visualization/ });
-    await expect(prediction).toContainText('Prediction grid at model step 0.');
-    const hues = () => canvas.evaluate((node: HTMLCanvasElement) => {
-        const context = node.getContext('2d')!;
-        return [[0.99, 0.01], [0.01, 0.99]].map(([x, y]) => {
-            const [red, , blue, alpha] = context.getImageData(Math.floor(x * node.width), Math.floor(y * node.height), 1, 1).data;
-            return { difference: red - blue, alpha };
-        });
-    });
-    await expect.poll(async () => (await hues()).map(({ alpha }) => alpha)).toEqual([255, 255]);
-    const [initialOrange, initialBlue] = await hues();
-    expect(initialOrange).toEqual(initialBlue);
-    const loss = prediction.locator('.atelier-metrics > div').filter({ hasText: 'Training loss' }).locator('dd');
-    await expect(loss).toContainText('0.6931');
-
-    const step = page.getByRole('button', { name: 'Run one training step' });
-    for (let count = 1; count <= 3; count++) {
-        await step.click();
-        await expect(transport(page)).toHaveAttribute('data-model-step', String(count));
-    }
-    await expect(prediction).toContainText('Prediction grid at model step 3.');
-    await expect(prediction).toContainText('Full evaluation at step 3.');
-    expect(Number.parseFloat(await loss.innerText())).toBeLessThan(0.6931);
-    await expect.poll(async () => {
-        const [orange, blue] = await hues();
-        return Math.min(orange.difference - initialOrange.difference, initialBlue.difference - blue.difference);
-    }).toBeGreaterThan(20);
-    expect(await identity(page)).toMatchObject({ url: applied.url, generation: applied.generation, step: '3' });
+    const status = page.locator('.atelier-learning-status');
+    await expect(status).toHaveText('It has not tried yet. Press play.');
+    await page.getByRole('button', { name: 'Play training', exact: true }).click();
+    await expect(status).toHaveText('Got it.');
+    expect(Number(await transport(page).getAttribute('data-model-step'))).toBeLessThanOrEqual(1500);
 });
 
 test('paused scientific evidence, checkpoints, records and code preference survive all navigation and guidance', async ({ page }) => {

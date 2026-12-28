@@ -66,8 +66,6 @@ test('tablet Network leads in the visual and keyboard order before the compact r
     await page.setViewportSize({ width: 1199, height: 900 });
     await page.goto('./');
     await ready(page);
-    const invitation = page.getByRole('button', { name: 'Dismiss lesson suggestion' });
-    if (await invitation.isVisible()) await invitation.click();
     const panels = page.locator('.atelier-network > section');
     const primaryTab = page.getByRole('tablist', { name: 'Experiment workspace' }).getByRole('tab', { name: 'Network', exact: true });
     const editLayers = page.getByRole('button', { name: 'Edit layers' });

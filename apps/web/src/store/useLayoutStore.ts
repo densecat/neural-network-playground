@@ -21,8 +21,6 @@ const DEFAULT_LAYOUT_STATE = {
     exportRequest: null as { mode: 'setup' | 'code'; id: number } | null,
     activeLessonId: null as string | null,
     activeLessonStepIndex: null as number | null,
-    lessonCueDismissed: false,
-    hasStartedLesson: false,
 };
 
 export interface LayoutStore extends Readonly<typeof DEFAULT_LAYOUT_STATE> {
@@ -37,7 +35,6 @@ export interface LayoutStore extends Readonly<typeof DEFAULT_LAYOUT_STATE> {
     setCodeExportTab(tab: CodeExportTab): void;
     setActiveLessonStep(lessonId: string, stepIndex: number): void;
     clearActiveLessonStep(): void;
-    dismissLessonCue(): void;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -67,8 +64,6 @@ function sanitizePersistedLayoutState(value: unknown): typeof DEFAULT_LAYOUT_STA
         audienceMode: isAudienceMode(state.audienceMode) ? state.audienceMode : 'explore',
         codeExportTab: isOneOf(state.codeExportTab, CODE_EXPORT_TABS) ? state.codeExportTab : 'pseudocode',
         exportRequest: !hasCurrentNavigation ? view === 'run' && evidence === 'code' ? { mode: 'code', id: 1 } : recipe === 'config' ? { mode: 'setup', id: 1 } : evidence === 'code' ? { mode: 'code', id: 1 } : null : null,
-        lessonCueDismissed: typeof state.lessonCueDismissed === 'boolean' ? state.lessonCueDismissed : false,
-        hasStartedLesson: typeof state.hasStartedLesson === 'boolean' ? state.hasStartedLesson : false,
     };
 }
 
@@ -91,9 +86,8 @@ export function createLayoutStore() {
         requestExport: (mode) => set((state) => ({ exportRequest: { mode, id: (state.exportRequest?.id ?? 0) + 1 } })),
         clearExportRequest: () => set({ exportRequest: null }),
         setCodeExportTab: (codeExportTab) => set({ codeExportTab }),
-        setActiveLessonStep: (activeLessonId, activeLessonStepIndex) => set({ activeLessonId, activeLessonStepIndex, hasStartedLesson: true }),
+        setActiveLessonStep: (activeLessonId, activeLessonStepIndex) => set({ activeLessonId, activeLessonStepIndex }),
         clearActiveLessonStep: () => set({ activeLessonId: null, activeLessonStepIndex: null }),
-        dismissLessonCue: () => set({ lessonCueDismissed: true }),
     }), {
         name: LAYOUT_STORAGE_KEY,
         storage: createJSONStorage(() => ({
@@ -104,7 +98,7 @@ export function createLayoutStore() {
         partialize: (state) => ({
             destination: state.destination, workspaceTab: state.workspaceTab, setupTab: state.setupTab,
             resultsTab: state.resultsTab, inspectTab: state.inspectTab, audienceMode: state.audienceMode,
-            codeExportTab: state.codeExportTab, lessonCueDismissed: state.lessonCueDismissed, hasStartedLesson: state.hasStartedLesson,
+            codeExportTab: state.codeExportTab,
         }),
         version: 0,
         merge: (persistedState, currentState) => ({ ...currentState, ...(persistedState == null ? {} : sanitizePersistedLayoutState(persistedState)) }),

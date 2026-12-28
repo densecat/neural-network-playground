@@ -33,17 +33,17 @@ describe('local layout preferences', () => {
         const store = createLayoutStore();
         store.getState().setResultsTab('errors'); store.getState().setCodeExportTab('numpy');
         store.getState().navigate('saved-runs'); store.getState().requestExport('code');
-        store.getState().setActiveLessonStep('lesson-xor-hidden-layers',2); store.getState().dismissLessonCue();
+        store.getState().setActiveLessonStep('lesson-xor-hidden-layers',2);
         const stored = JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY)!);
-        expect(stored.state).toMatchObject({destination:'saved-runs',resultsTab:'errors',codeExportTab:'numpy',lessonCueDismissed:true,hasStartedLesson:true});
+        expect(stored.state).toMatchObject({destination:'saved-runs',resultsTab:'errors',codeExportTab:'numpy'});
         for (const key of ['exportRequest','activeLessonId','activeLessonStepIndex','view','advancedToolsOpen','draft','comparison']) expect(stored.state).not.toHaveProperty(key);
         expect(createLayoutStore().getState()).toMatchObject({...stored.state,exportRequest:null,activeLessonId:null,activeLessonStepIndex:null});
     });
-    it('dismisses the invitation and exits a lesson without erasing its completed-start preference', () => {
+    it('exits a lesson without leaving the workspace', () => {
         const store = createLayoutStore();
         store.getState().setActiveLessonStep('lesson-circle-hidden-layer',1);
-        store.getState().dismissLessonCue(); store.getState().clearActiveLessonStep();
-        expect(store.getState()).toMatchObject({activeLessonId:null,activeLessonStepIndex:null,hasStartedLesson:true,lessonCueDismissed:true,workspaceTab:'network'});
+        store.getState().clearActiveLessonStep();
+        expect(store.getState()).toMatchObject({activeLessonId:null,activeLessonStepIndex:null,workspaceTab:'network'});
     });
     it('uses a fresh export request object and leaves underlying workspace selection intact', () => {
         const store = createLayoutStore(); store.getState().navigate('playground','inspect');
@@ -77,8 +77,8 @@ describe('local layout preferences', () => {
         expect(createLayoutStore().getState()).toMatchObject({workspaceTab:'inspect',inspectTab:'gradients',exportRequest:null});
     });
     it('sanitizes invalid enums and boolean flags while ignoring persisted active lessons', () => {
-        localStorage.setItem(LAYOUT_STORAGE_KEY,JSON.stringify({state:{view:'debug',phase:'debug',workspaceTab:'missing',setupTab:'missing',resultsTab:'missing',inspectTab:'missing',codeExportTab:'missing',audienceMode:'expert',lessonCueDismissed:'true',hasStartedLesson:true,activeLessonId:'stale',activeLessonStepIndex:4},version:0}));
-        expect(createLayoutStore().getState()).toMatchObject({workspaceTab:'network',setupTab:'dataset',resultsTab:'boundary',inspectTab:'trace',codeExportTab:'pseudocode',audienceMode:'explore',lessonCueDismissed:false,hasStartedLesson:true,activeLessonId:null,activeLessonStepIndex:null});
+        localStorage.setItem(LAYOUT_STORAGE_KEY,JSON.stringify({state:{view:'debug',phase:'debug',workspaceTab:'missing',setupTab:'missing',resultsTab:'missing',inspectTab:'missing',codeExportTab:'missing',audienceMode:'expert',lessonCueDismissed:'true',activeLessonId:'stale',activeLessonStepIndex:4},version:0}));
+        expect(createLayoutStore().getState()).toMatchObject({workspaceTab:'network',setupTab:'dataset',resultsTab:'boundary',inspectTab:'trace',codeExportTab:'pseudocode',audienceMode:'explore',activeLessonId:null,activeLessonStepIndex:null});
     });
     it('ignores malformed legacy JSON and keeps fresh defaults', () => {
         localStorage.setItem(LEGACY_LAYOUT_STORAGE_KEY,'{broken'); expect(createLayoutStore().getState().workspaceTab).toBe('network');

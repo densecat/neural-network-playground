@@ -7,7 +7,6 @@ async function load(page: Page, width: number, height = 900) {
     await page.setViewportSize({ width, height });
     await page.goto('./');
     await ready(page);
-    await page.getByRole('button', { name: 'Dismiss lesson suggestion' }).click();
 }
 
 async function applyLargestNetwork(page: Page) {
