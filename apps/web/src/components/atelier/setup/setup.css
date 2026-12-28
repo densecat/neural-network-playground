@@ -78,5 +78,4 @@
 }
 
 .atelier-setup-part+.atelier-setup-part {margin-top:16px;padding-top:24px;border-top:1px solid var(--border-color)}
-.atelier-setup-part {scroll-margin-top:60px}
 .atelier-setup-part:focus {outline:0}

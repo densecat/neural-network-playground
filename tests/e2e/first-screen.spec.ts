@@ -106,7 +106,9 @@ test('the play bar holds its longest values at every width', async ({ page }) =>
     for (const width of [1440, 1360, 1280, 1200, 1024, 768, 760, 390, 375, 360, 320]) {
         await page.setViewportSize({ width, height: 900 });
         // The bar picks its layout on the frame after a resize.
-        await expect.poll(() => overflow(page), `${width}px`).toBeLessThanOrEqual(0);
+        const layout = width < 360 ? 'tiny' : width < 760 ? 'phone' : width < 900 ? 'tablet' : null;
+        await expect.poll(() => page.locator('.atelier').getAttribute('data-bar')).toBe(layout);
+        expect(await overflow(page), `${width}px`).toBeLessThanOrEqual(0);
         const parts = await transport(page).locator('button, select, .play-score, .play-curve, .play-progress')
             .evaluateAll((nodes) => nodes.map((node) => ({ box: node.getBoundingClientRect().toJSON() as DOMRect, name: node.className, cut: node.scrollWidth > node.clientWidth + 1 })));
         parts.forEach(({ box: a, name, cut }, i) => {

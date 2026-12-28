@@ -21,7 +21,8 @@
 .play-curve svg {display:block;width:100%;height:36px}
 .play-progress {text-align:right;font-variant-numeric:tabular-nums}
 .play-progress p {margin:0;min-height:20px}
-.play-progress strong {color:var(--text-primary)}
+/* Digits still read left to right; starting the box at its right edge keeps it in place as the number grows. */
+.play-progress strong {display:inline-block;direction:rtl;color:var(--text-primary)}
 
 .atelier-network {flex:1;display:grid;gap:16px 32px;min-width:0}
 .atelier-network>section {min-width:0}
@@ -54,8 +55,9 @@
 .lab-head .atelier-tabs button {font-size:14px;min-height:52px}
 .atelier .lab-head .atelier-icon-button {border-color:transparent}
 .lab-section {padding:20px;min-width:0}
-/* A focused control must clear the sticky section tabs. */
-.lab-section :is(input,select,button,summary,a,[tabindex]) {scroll-margin-top:64px}
+/* A focused control must clear the sticky section tabs, whether the page or the Lab scrolls. Safari ignores
+   scroll-margin for a control that is already in view, so this has to be padding on the scroller. */
+html:has(.atelier[data-lab]),.lab {scroll-padding-top:80px}
 .lab-section>h2,.network-view h2 {font-size:18px;font-weight:600;margin:32px 0 12px}
 .lab-section>h2:first-child,.network-view h2 {margin-top:0}
 .network-view {margin-bottom:32px;font-size:14px}

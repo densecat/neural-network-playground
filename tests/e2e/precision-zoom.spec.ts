@@ -53,6 +53,8 @@ test('phone transport and setup actions remain reachable without covering the fo
         // Stuck to the bottom only where there is height to spare.
         await expect(transport(page)).toHaveCSS('position', height / zoom > 600 ? 'sticky' : 'static');
         const seed = page.getByLabel('Model seed', { exact: true });
+        // Focus it afresh: resizing alone does not scroll to a control that already has focus.
+        await seed.blur();
         await seed.focus();
         await seed.scrollIntoViewIfNeeded();
         const [field, footer, bar] = await Promise.all([seed.boundingBox(), page.locator('.atelier-setup-footer').boundingBox(), transport(page).boundingBox()]);
