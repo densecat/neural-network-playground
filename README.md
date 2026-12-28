@@ -4,7 +4,7 @@ An interactive, browser-based neural network playground for learning — inspire
 
 Build, train, and inspect neural networks in a spacious data → network → prediction workspace. Every plot and metric comes from the local training engine. No account or server computation is required.
 
-![Neural Network Playground screenshot](https://raw.githubusercontent.com/DenseDevKev/neural-network-playground/main/screenshot.png)
+![Neural Network Playground screenshot](https://raw.githubusercontent.com/densecat/neural-network-playground/main/screenshot.png)
 
 ## Features
 
@@ -29,7 +29,7 @@ neural-network-playground/
 │       └── src/
 │           ├── components/   # Controls, visualizations, and layout
 │           ├── concepts/     # Typed terminology catalog
-│           ├── productShell/ # Navigation types and legacy adapters
+│           ├── productShell/ # Navigation types
 │           ├── hooks/        # React hooks, including useTraining
 │           ├── store/        # Zustand state management
 │           ├── worker/       # Web Worker integration
@@ -95,7 +95,7 @@ local layout preferences migrate without deleting the old key or saved records.
 
 ```bash
 # Clone the repo
-git clone https://github.com/DenseDevKev/neural-network-playground.git
+git clone https://github.com/densecat/neural-network-playground.git
 cd neural-network-playground
 
 # Install dependencies
@@ -121,28 +121,13 @@ pnpm test:e2e      # Run Chromium and WebKit against a built app
 pnpm test:e2e:recovery # Exercise fault-enabled recovery; rebuild normally afterward
 ```
 
-## Project status and roadmap
-
-`main` is the authoritative released product. Execution-branch work is not a
-release. The [complete Atelier plan](docs/superpowers/plans/2026-09-12-signal-atelier.md)
-and [feature acceptance checklist](docs/qa/signal-atelier-acceptance.md) describe
-this redesign. Historical plans and receipts remain under
-[plan reconciliation](docs/superpowers/README.md); dated measurements are not
-current release proof.
-
 ## 🚢 Deployment
 
 The app is a fully static SPA — no backend and no runtime environment variables.
-A successful CI run for a pushed `main` SHA lets the `Deploy to GitHub Pages`
-workflow publish that exact tested commit; the
-[run for the PR #39 merge](https://github.com/DenseDevKev/neural-network-playground/actions/runs/34698692211)
-completed successfully. The repository does not commit a deployment receipt
-naming the live `page_url`, so this README does not state a live URL; the
-conventional project URL and the receipt rules are in
-[docs/deployment.md](docs/deployment.md). <!-- Owner: confirm the PR #39 deployment receipt and add the live URL here. -->
-A private source repository would not make its Pages site private. The separate
-release-verification workflow never publishes the application. For self-hosting
-or custom base-path configuration, see [docs/deployment.md](docs/deployment.md).
+A successful CI run for a pushed `main` commit lets the `Deploy to GitHub Pages`
+workflow publish that exact tested commit to
+<https://densecat.github.io/neural-network-playground/>. For self-hosting, a
+custom base path, or release checks, see [docs/deployment.md](docs/deployment.md).
 
 ## 🧪 Testing
 

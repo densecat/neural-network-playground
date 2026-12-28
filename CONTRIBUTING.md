@@ -10,7 +10,7 @@ Thanks for your interest in contributing! This guide covers setup, workflow, and
 ## 🛠️ Setup
 
 ```bash
-git clone https://github.com/DenseDevKev/neural-network-playground.git
+git clone https://github.com/densecat/neural-network-playground.git
 cd neural-network-playground
 pnpm install
 pnpm dev

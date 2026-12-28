@@ -397,7 +397,7 @@ function resetStores(): void {
         access: { status: 'ready', prepared: INITIAL_PREPARED },
         preparation: { status: 'ready', requestId: 0, issues: [] },
         urlSyncNotice: null,
-        featuresUI: { canvasNetworkGraph: true, webgpuGrid: true },
+        featuresUI: { webgpuGrid: true },
         demand: { ...DEFAULT_DEMAND },
     });
 

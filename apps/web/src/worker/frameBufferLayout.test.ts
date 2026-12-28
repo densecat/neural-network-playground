@@ -6,8 +6,6 @@ import {
     flattenWeights,
     layerBiasOffset,
     layerWeightOffset,
-    readBias,
-    readWeight,
     unflattenBiases,
     unflattenWeights,
 } from './frameBufferLayout.ts';
@@ -82,22 +80,10 @@ describe('frameBufferLayout', () => {
 
     it('computes flat weight and bias offsets used by graph renderers', () => {
         const layerSizes = [2, 3, 1];
-        const weights = new Float32Array([
-            0.1, 0.2,
-            0.3, 0.4,
-            0.5, 0.6,
-            0.7, 0.8, 0.9,
-        ]);
-        const biases = new Float32Array([0.01, 0.02, 0.03, 0.04]);
-
         expect(layerWeightOffset(layerSizes, 0)).toBe(0);
         expect(layerWeightOffset(layerSizes, 1)).toBe(6);
-        expect(readWeight(weights, layerSizes, 0, 2, 1)).toBeCloseTo(0.6);
-        expect(readWeight(weights, layerSizes, 1, 0, 2)).toBeCloseTo(0.9);
 
         expect(layerBiasOffset(layerSizes, 0)).toBe(0);
         expect(layerBiasOffset(layerSizes, 1)).toBe(3);
-        expect(readBias(biases, layerSizes, 0, 2)).toBeCloseTo(0.03);
-        expect(readBias(biases, layerSizes, 1, 0)).toBeCloseTo(0.04);
     });
 });

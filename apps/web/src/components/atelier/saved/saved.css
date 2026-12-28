@@ -23,7 +23,6 @@
 .saved-comparison-table { table-layout: fixed; min-width: 650px; }
 .saved-comparison-table th:first-child { width: 28%; }
 .saved-comparison-table td { font-variant-numeric: tabular-nums; }
-.saved-section-row th { text-transform: uppercase; letter-spacing: .08em; padding-top: 30px; }
 .saved-different td { background: color-mix(in srgb, var(--color-primary) 8%, transparent); }
 .saved-differences { display: flex; align-items: center; }
 .saved-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

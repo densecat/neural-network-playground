@@ -123,11 +123,6 @@ export function getFrameBuffer(): Readonly<FrameBuffer> {
     return _buffer;
 }
 
-/** Get the current frame buffer version. */
-export function getFrameVersion(): number {
-    return _buffer.version;
-}
-
 /** Get the current frame buffer versions. */
 export function getFrameVersions(): FrameVersions {
     return {

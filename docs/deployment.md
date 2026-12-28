@@ -6,9 +6,9 @@ NN.FORGE is a static Vite application. The authoritative deploy path is the chec
 
 The intended sequence is:
 
-1. qualify the exact release branch SHA with `Release verification`;
-2. review/merge that qualified SHA into `main`;
-3. require normal `main` CI to pass;
+1. require CI to pass on the pull request;
+2. review and merge it into `main`;
+3. require `main` CI to pass on the merged SHA;
 4. let `deploy.yml` consume the exact successful CI SHA;
 5. rebuild that tested SHA;
 6. upload the Pages artifact;
@@ -16,7 +16,7 @@ The intended sequence is:
 8. record GitHub's actual `page_url` and deployment provenance;
 9. run external Chromium/WebKit checks against that exact URL.
 
-A branch qualification is not deployment, and an expected URL is not evidence of a successful deploy.
+A green pull request is not deployment, and an expected URL is not evidence of a successful deploy.
 
 ## GitHub Pages configuration
 
@@ -34,9 +34,9 @@ Do not make the source repository public merely to work around Pages configurati
 
 Do not assume a root-hosted application during release validation.
 
-## Pre-merge release qualification
+## Release qualification
 
-The exact candidate SHA must have a green release-verification run with:
+`precision-lab-verification.yml` ("Precision Lab qualification") runs on every push to `main`, so it runs after the merge and alongside deployment. It does not block deployment, which follows CI only. Before calling a release good, check that its run for the released SHA is green in:
 
 - source-evidence;
 - correctness;
@@ -57,7 +57,7 @@ A slow host that causes both individual revisions to miss the frozen development
 
 ## Build provenance
 
-The release-verification correctness job records:
+The correctness job in `precision-lab-verification.yml` records:
 
 - exact source SHA;
 - Node and pnpm versions;
@@ -120,11 +120,11 @@ If the live environment exposes a hosting-specific failure, reproduce it with th
 
 ## Expected URL versus deployment receipt
 
-For this repository, the conventional GitHub Pages project URL is expected to resemble:
+The site is published at:
 
-`https://densedevkev.github.io/neural-network-playground/`
+`https://densecat.github.io/neural-network-playground/`
 
-This is only an expectation. The authoritative URL is the `page_url` from a successful deployment job.
+If the repository moves again, the authoritative URL is the `page_url` from a successful deployment job.
 
 ## Rollback
 

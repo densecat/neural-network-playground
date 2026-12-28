@@ -16,8 +16,6 @@ export interface LessonStep {
     tab?: LeftTabId;
     phase?: PhaseMode;
     evidenceView?: EvidenceViewId;
-    expectedOutcome?: string;
-    explanationRuleIds?: readonly string[];
     completion?: LessonCompletionRule;
 }
 

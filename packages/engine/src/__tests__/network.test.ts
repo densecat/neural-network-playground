@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Network, buildGridInputs } from '../network.js';
+import { compileObjective } from '../index.js';
 import { getActiveFeatures, defaultFeatureFlags } from '../features.js';
 import { categoricalCrossEntropy } from '../losses.js';
 import { NonFiniteNumericalError } from '../numericalError.js';
-import type { NetworkConfig, TrainingConfig } from '../types.js';
+import type { CompiledTrainingContractV2, NetworkConfig, TrainingConfig } from '../types.js';
 
 function makeConfig(overrides: Partial<NetworkConfig> = {}): NetworkConfig {
     return {
@@ -28,6 +29,27 @@ const defaultTraining: TrainingConfig = {
     regularizationRate: 0,
     gradientClip: null,
 };
+
+function compileTraining(
+    network: Network,
+    overrides: Partial<Omit<CompiledTrainingContractV2, 'objective'>> = {},
+): CompiledTrainingContractV2 {
+    const dataLoss = network.config.outputActivation === 'linear'
+        ? { kind: 'mean-squared-error' as const }
+        : { kind: 'binary-cross-entropy-with-logits' as const };
+    return {
+        learningRate: 0.03,
+        batchSize: 10,
+        schedule: { kind: 'constant' },
+        optimizer: { kind: 'sgd' },
+        gradientClipping: { kind: 'none' },
+        objective: compileObjective(
+            { dataLoss, penalty: { kind: 'none' }, reduction: 'mean-per-sample' },
+            network.config,
+        ),
+        ...overrides,
+    };
+}
 
 function makeSoftmaxConfig(overrides: Partial<NetworkConfig> = {}): NetworkConfig {
     return makeConfig({
@@ -1111,55 +1133,50 @@ describe('prediction tracing', () => {
     it('returns a pure-copy trace whose output matches forward', () => {
         const net = new Network(makeConfig({ hiddenLayers: [3, 2] }));
         const input = [0.25, -0.5];
-        const trace = net.tracePrediction(input, [1], 'crossEntropy');
+        const trace = net.tracePredictionV2(input, [1], compileTraining(net).objective);
 
         expect(trace.input).toEqual(input);
         expect(trace.output).toEqual(net.forward(input));
         expect(trace.target).toEqual([1]);
-        expect(trace.lossContribution).toBeGreaterThan(0);
+        expect(trace.sampleDataLoss).toBeGreaterThan(0);
         expect(trace.layers.map((layer) => layer.activations.length)).toEqual([3, 2, 1]);
         expect(trace.layers.map((layer) => layer.preActivations.length)).toEqual([3, 2, 1]);
 
         trace.layers[0].activations[0] = 999;
-        const nextTrace = net.tracePrediction(input);
+        const nextTrace = net.tracePredictionV2(input, [1], compileTraining(net).objective);
         expect(nextTrace.layers[0].activations[0]).not.toBe(999);
     });
 
     it('rejects invalid trace inputs and target shapes', () => {
         const net = new Network(makeConfig());
+        const { objective } = compileTraining(net);
 
-        expect(() => net.tracePrediction([1])).toThrow(RangeError);
-        expect(() => net.tracePrediction([1, 2], [1, 0], 'crossEntropy')).toThrow(RangeError);
+        expect(() => net.tracePredictionV2([1], [1], objective)).toThrow(RangeError);
+        expect(() => net.tracePredictionV2([1, 2], [1, 0], objective)).toThrow(RangeError);
     });
 });
 
 describe('backprop explanation', () => {
     it('returns bounded deterministic layer summaries without mutating the live network', () => {
         const net = new Network(makeConfig({ hiddenLayers: [3, 2] }));
-        const training: TrainingConfig = {
-            ...defaultTraining,
-            optimizer: 'sgd',
-            learningRate: 0.05,
-            gradientClip: null,
-        };
+        const training = compileTraining(net, { learningRate: 0.05 });
         const inputs = [[0, 0], [1, 1], [0.5, -0.25]];
         const targets = [[0], [1], [1]];
-        net.trainBatch(inputs, targets, training);
+        net.trainBatchV2(inputs, targets, training);
 
         const beforeCheckpoint = net.createCheckpoint();
         const beforeSnapshot = net.getSnapshot(12, 1, { loss: 0.4 }, { loss: 0.5 }, [0], 1);
         const beforeStats = net.getLayerStats();
 
-        const explanation = net.explainBackpropStep(inputs, targets, training);
-        const again = net.explainBackpropStep(inputs, targets, training);
+        const explanation = net.explainBackpropStepV2(inputs, targets, training);
+        const again = net.explainBackpropStepV2(inputs, targets, training);
 
         expect(explanation).toEqual(again);
         expect(explanation.layers).toHaveLength(3);
         expect(explanation.batchSize).toBe(inputs.length);
-        expect(explanation.loss).toBeGreaterThanOrEqual(0);
-        expect(explanation.globalGradientNorm).toBeGreaterThan(0);
-        expect(explanation.globalClipScale).toBe(1);
-        expect(explanation.clipped).toBe(false);
+        expect(explanation.objective.dataLoss).toBeGreaterThanOrEqual(0);
+        expect(explanation.gradients.totalGradientNorm).toBeGreaterThan(0);
+        expect(explanation.gradients.clipScale).toBe(1);
         expect(explanation.summary).toContain('healthy');
 
         for (const layer of explanation.layers) {
@@ -1180,12 +1197,7 @@ describe('backprop explanation', () => {
 
     it('includes bias-only gradients and updates in layer summaries', () => {
         const net = new Network(makeConfig({ hiddenLayers: [], outputActivation: 'linear' }));
-        const explanation = net.explainBackpropStep([[0, 0], [0, 0]], [[2], [-1]], {
-            ...defaultTraining,
-            lossType: 'mse',
-            optimizer: 'sgd',
-            learningRate: 0.1,
-        });
+        const explanation = net.explainBackpropStepV2([[0, 0], [0, 0]], [[2], [-1]], compileTraining(net, { learningRate: 0.1 }));
 
         expect(explanation.layers).toHaveLength(1);
         expect(explanation.layers[0].meanAbsGradient).toBeGreaterThan(0);
@@ -1194,17 +1206,12 @@ describe('backprop explanation', () => {
 
     it('summarizes activations and error signals across the full batch independent of sample order', () => {
         const net = new Network(makeConfig({ hiddenLayers: [3], outputActivation: 'linear' }));
-        const training: TrainingConfig = {
-            ...defaultTraining,
-            lossType: 'mse',
-            optimizer: 'sgd',
-            learningRate: 0.02,
-        };
+        const training = compileTraining(net, { learningRate: 0.02 });
         const inputs = [[-1, 0.5], [0.25, -0.75], [1, 1]];
         const targets = [[-0.25], [0.75], [1.25]];
 
-        const forward = net.explainBackpropStep(inputs, targets, training);
-        const reversed = net.explainBackpropStep([...inputs].reverse(), [...targets].reverse(), training);
+        const forward = net.explainBackpropStepV2(inputs, targets, training);
+        const reversed = net.explainBackpropStepV2([...inputs].reverse(), [...targets].reverse(), training);
 
         for (let l = 0; l < forward.layers.length; l++) {
             expect(forward.layers[l].meanAbsErrorSignal).toBeCloseTo(reversed.layers[l].meanAbsErrorSignal, 12);
@@ -1218,40 +1225,30 @@ describe('backprop explanation', () => {
         const net = new Network(makeConfig({ hiddenLayers: [4], outputActivation: 'linear' }));
         const inputs = [[10, -10], [-10, 10], [8, 8]];
         const targets = [[10], [-10], [12]];
-        const unclipped = net.explainBackpropStep(inputs, targets, {
-            ...defaultTraining,
-            lossType: 'mse',
-            optimizer: 'sgd',
+        const unclipped = net.explainBackpropStepV2(inputs, targets, compileTraining(net, { learningRate: 0.5 }));
+        const clipped = net.explainBackpropStepV2(inputs, targets, compileTraining(net, {
             learningRate: 0.5,
-            gradientClip: null,
-        });
-        const clipped = net.explainBackpropStep(inputs, targets, {
-            ...defaultTraining,
-            lossType: 'mse',
-            optimizer: 'sgd',
-            learningRate: 0.5,
-            gradientClip: 0.001,
-        });
+            gradientClipping: { kind: 'global-norm', maximumNorm: 0.001, scope: 'total-objective-gradient' },
+        }));
 
-        expect(unclipped.globalClipScale).toBe(1);
-        expect(unclipped.clipped).toBe(false);
-        expect(clipped.globalClipScale).toBeGreaterThan(0);
-        expect(clipped.globalClipScale).toBeLessThan(1);
-        expect(clipped.clipped).toBe(true);
+        expect(unclipped.gradients.clipScale).toBe(1);
+        expect(clipped.gradients.clipScale).toBeGreaterThan(0);
+        expect(clipped.gradients.clipScale).toBeLessThan(1);
         expect(clipped.summary).toContain('clipped');
         expect(clipped.layers.some((layer) => layer.status === 'clipped')).toBe(true);
     });
 
     it('rejects invalid backprop explanation batches', () => {
         const net = new Network(makeConfig());
+        const training = compileTraining(net);
 
-        expect(() => net.explainBackpropStep([], [], defaultTraining)).toThrow(RangeError);
-        expect(() => net.explainBackpropStep([[1]], [[1]], defaultTraining)).toThrow(RangeError);
-        expect(() => net.explainBackpropStep([[1, 2]], [[1, 0]], defaultTraining)).toThrow(RangeError);
+        expect(() => net.explainBackpropStepV2([], [], training)).toThrow(RangeError);
+        expect(() => net.explainBackpropStepV2([[1]], [[1]], training)).toThrow(RangeError);
+        expect(() => net.explainBackpropStepV2([[1, 2]], [[1, 0]], training)).toThrow(RangeError);
     });
 });
 
-describe('loss landscape probe', () => {
+describe('objective landscape probe', () => {
     const probeInputs = [
         [0, 0],
         [1, 1],
@@ -1262,16 +1259,16 @@ describe('loss landscape probe', () => {
     ];
     const probeTargets = [[0], [1], [1], [0], [1], [1]];
 
-    it('returns deterministic bounded loss grid metadata', () => {
+    it('returns deterministic bounded objective grid metadata', () => {
         const net = new Network(makeConfig({ hiddenLayers: [3] }));
-        net.trainBatch(probeInputs, probeTargets, defaultTraining);
+        net.trainBatchV2(probeInputs, probeTargets, compileTraining(net));
 
-        const probe = net.probeLossLandscape(probeInputs, probeTargets, defaultTraining, {
+        const probe = net.probeObjectiveLandscape(probeInputs, probeTargets, compileTraining(net), {
             gridSize: 7,
             maxSamples: 4,
             radius: 0.1,
         });
-        const again = net.probeLossLandscape(probeInputs, probeTargets, defaultTraining, {
+        const again = net.probeObjectiveLandscape(probeInputs, probeTargets, compileTraining(net), {
             gridSize: 7,
             maxSamples: 4,
             radius: 0.1,
@@ -1280,36 +1277,36 @@ describe('loss landscape probe', () => {
         expect(probe).toEqual(again);
         expect(probe.gridSize).toBe(7);
         expect(probe.sampleCount).toBe(4);
-        expect(probe.losses).toHaveLength(49);
+        expect(probe.objectives).toHaveLength(49);
         expect(probe.axisA.parameter.kind).toBe('weight');
         expect(probe.axisB.parameter.kind).toBe('weight');
         expect(probe.axisA.parameter).not.toEqual(probe.axisB.parameter);
         expect(probe.axisA.offsets).toHaveLength(7);
         expect(probe.axisB.offsets).toHaveLength(7);
-        expect(probe.centerLoss).toBeCloseTo(probe.losses[3 * 7 + 3], 6);
-        expect(probe.minLoss).toBeCloseTo(Math.min(...probe.losses), 6);
-        expect(probe.maxLoss).toBeCloseTo(Math.max(...probe.losses), 6);
+        expect(probe.centerObjective).toBeCloseTo(probe.objectives[3 * 7 + 3], 6);
+        expect(probe.minObjective).toBeCloseTo(Math.min(...probe.objectives), 6);
+        expect(probe.maxObjective).toBeCloseTo(Math.max(...probe.objectives), 6);
         expect(probe.best.row).toBeGreaterThanOrEqual(0);
         expect(probe.best.row).toBeLessThan(7);
         expect(probe.best.col).toBeGreaterThanOrEqual(0);
         expect(probe.best.col).toBeLessThan(7);
-        expect(probe.summary).toContain('Loss surface');
+        expect(probe.summary).toContain('Training-objective');
 
-        for (const loss of probe.losses) {
-            expect(Number.isFinite(loss)).toBe(true);
-            expect(loss).toBeGreaterThanOrEqual(0);
+        for (const objective of probe.objectives) {
+            expect(Number.isFinite(objective)).toBe(true);
+            expect(objective).toBeGreaterThanOrEqual(0);
         }
     });
 
     it('does not mutate live weights, biases, optimizer state, or step count', () => {
         const net = new Network(makeConfig({ hiddenLayers: [3] }));
-        const training: TrainingConfig = { ...defaultTraining, optimizer: 'adam' };
+        const training = compileTraining(net, { optimizer: { kind: 'adam', beta1: 0.9, beta2: 0.999, epsilon: 1e-8 } });
         for (let i = 0; i < 3; i++) {
-            net.trainBatch(probeInputs, probeTargets, training);
+            net.trainBatchV2(probeInputs, probeTargets, training);
         }
         const before = net.createCheckpoint();
 
-        net.probeLossLandscape(probeInputs, probeTargets, training, {
+        net.probeObjectiveLandscape(probeInputs, probeTargets, training, {
             gridSize: 5,
             maxSamples: 6,
             radius: 0.05,
@@ -1320,16 +1317,17 @@ describe('loss landscape probe', () => {
 
     it('rejects invalid loss landscape probe bounds and batches', () => {
         const net = new Network(makeConfig({ hiddenLayers: [3] }));
+        const training = compileTraining(net);
 
-        expect(() => net.probeLossLandscape([], [], defaultTraining)).toThrow(RangeError);
-        expect(() => net.probeLossLandscape([[0, 0]], [[1]], defaultTraining, { gridSize: 8 })).toThrow(RangeError);
-        expect(() => net.probeLossLandscape([[0, 0]], [[1]], defaultTraining, { gridSize: 1 })).toThrow(RangeError);
-        expect(() => net.probeLossLandscape([[0, 0]], [[1]], defaultTraining, { maxSamples: 65 })).toThrow(RangeError);
-        expect(() => net.probeLossLandscape([[0, 0]], [[1]], defaultTraining, { radius: 0 })).toThrow(RangeError);
-        expect(() => net.probeLossLandscape([[0, 0]], [[1]], defaultTraining, { radius: 1.01 })).toThrow(RangeError);
+        expect(() => net.probeObjectiveLandscape([], [], training)).toThrow(RangeError);
+        expect(() => net.probeObjectiveLandscape([[0, 0]], [[1]], training, { gridSize: 8 })).toThrow(RangeError);
+        expect(() => net.probeObjectiveLandscape([[0, 0]], [[1]], training, { gridSize: 1 })).toThrow(RangeError);
+        expect(() => net.probeObjectiveLandscape([[0, 0]], [[1]], training, { maxSamples: 65 })).toThrow(RangeError);
+        expect(() => net.probeObjectiveLandscape([[0, 0]], [[1]], training, { radius: 0 })).toThrow(RangeError);
+        expect(() => net.probeObjectiveLandscape([[0, 0]], [[1]], training, { radius: 1.01 })).toThrow(RangeError);
         expect(() => (
             new Network(makeConfig({ inputSize: 1, hiddenLayers: [], outputSize: 1 }))
-                .probeLossLandscape([[0]], [[1]], defaultTraining)
+                .probeObjectiveLandscape([[0]], [[1]], training)
         )).toThrow(RangeError);
     });
 });

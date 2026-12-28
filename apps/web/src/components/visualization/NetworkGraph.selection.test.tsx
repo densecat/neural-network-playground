@@ -35,11 +35,7 @@ beforeEach(() => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-function setRenderer(canvas: boolean) {
-    act(() => usePlaygroundStore.setState((s) => ({ featuresUI: { ...s.featuresUI, canvasNetworkGraph: canvas } })));
-}
-for (const canvas of [true, false]) describe(canvas ? 'Canvas selection' : 'SVG selection', () => {
-    beforeEach(() => setRenderer(canvas));
+describe('Network selection', () => {
     it('selects by pointer and keyboard; retains true artifact steps across new frames', () => {
         render(<Harness />);
         const before = usePlaygroundStore.getState().access;
@@ -125,36 +121,22 @@ for (const canvas of [true, false]) describe(canvas ? 'Canvas selection' : 'SVG 
         expect(screen.getByRole('button', { name: 'Show negative edges' })).toHaveAttribute('aria-pressed', 'true');
     });
 });
-it('keeps one shared selection when switching Canvas to SVG and back, then clears on generation or architecture', () => {
-    setRenderer(true); render(<Harness />);
+it('clears the selection on a new generation or architecture', () => {
+    render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: /^Hidden 1, Neuron 2/ }));
-    for (const renderer of [false, true]) {
-        setRenderer(renderer);
-        expect(screen.getByRole('button', { name: /^Hidden 1, Neuron 2/ })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('region', { name: 'Selected neuron details' })).toHaveTextContent('Hidden 1 · neuron 2');
-    }
     act(() => useTrainingStore.setState({ evidenceGenerationId: 8 }));
     expect(screen.queryByRole('region', { name: 'Selected neuron details' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Hidden 1, Neuron 1/ }));
     act(() => updateCompiledForTest((c) => ({ ...c, network: { ...c.network, hiddenLayers: [3] } })));
     expect(screen.queryByRole('region', { name: 'Selected neuron details' })).not.toBeInTheDocument();
 });
-it('marks the same signed strongest keys in SVG without relying only on color', () => {
-    setRenderer(false); const { container } = render(<Harness />);
+it('the standalone graph creates its own controller', () => {
+    render(<NetworkGraph />);
     fireEvent.click(screen.getByRole('button', { name: /^Hidden 1, Neuron 2/ }));
-    const highlighted = [...container.querySelectorAll('[data-edge-selected="true"]')];
-    expect(highlighted.map((p) => p.getAttribute('data-edge-key')).sort()).toEqual(['1:1:0', '1:1:1', '2:0:1']);
-    expect(container.querySelector('[data-edge-key="1:1:1"]')).toHaveAttribute('stroke-dasharray', '6 4');
-});
-
-it('the standalone graph also retains its controller when switching renderers', () => {
-    setRenderer(true); render(<NetworkGraph />);
-    fireEvent.click(screen.getByRole('button', { name: /^Hidden 1, Neuron 2/ }));
-    setRenderer(false);
     expect(screen.getByRole('button', { name: /^Hidden 1, Neuron 2/ })).toHaveAttribute('aria-pressed', 'true');
 });
 it('Canvas ignores unrelated output-grid frames instead of repainting the network', () => {
-    setRenderer(true); render(<Harness />);
+    render(<Harness />);
     const calls = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.calls.length;
     act(() => useTrainingStore.setState({ frameVersion: 120, outputGridVersion: 120 }));
     expect(vi.mocked(HTMLCanvasElement.prototype.getContext).mock.calls.length).toBe(calls);
@@ -166,7 +148,7 @@ it('fits the first real measured viewport, batches resize delivery, and preserve
     vi.stubGlobal('ResizeObserver', class { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} disconnect() {} });
     vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => { queued.push(callback); return queued.length; }));
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
-    setRenderer(true); const { container } = render(<Harness />);
+    const { container } = render(<Harness />);
     const deliver = (width: number, height: number) => resize([{ contentRect: { width, height } } as ResizeObserverEntry], {} as ResizeObserver);
     act(() => { deliver(330, 300); deliver(320, 300); });
     expect(queued).toHaveLength(1);
@@ -179,13 +161,4 @@ it('fits the first real measured viewport, batches resize delivery, and preserve
     expect(vi.mocked(HTMLCanvasElement.prototype.getContext).mock.calls.length).toBe(paints);
     act(() => { deliver(600, 400); queued.shift()!(0); });
     expect(container.querySelector('.network-graph-controls__zoom')).toHaveTextContent('111%');
-});
-
-it('uses the Canvas nonnegative bias stroke for a zero-bias SVG hidden tile', () => {
-    snapshot = {...snapshot,biases:new Float32Array([0,-.1,.05])};
-    setRenderer(false);
-    const {container} = render(<Harness />);
-    const nodes = container.querySelectorAll('rect.network-node');
-    expect(nodes[2]).toHaveAttribute('stroke','rgba(244, 99, 48, 0.7)');
-    expect(nodes[3]).toHaveAttribute('stroke','rgba(59, 130, 246, 0.7)');
 });

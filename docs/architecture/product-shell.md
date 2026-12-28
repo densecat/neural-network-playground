@@ -45,7 +45,7 @@ stable while navigating within the current mounted session.
 System, Light, and Dark are handled separately by the theme store and a
 before-paint initializer. System follows live device changes. Explicit choices
 survive reload when storage is available; unavailable storage leaves the current
-session usable. Canvas and SVG use the same theme tokens without resetting the
+session usable. Canvas and DOM use the same theme tokens without resetting the
 worker or changing evidence identity.
 
 ## One recipe draft and one configuration transaction
@@ -130,8 +130,7 @@ Education, workspace utilities, code exports, inspection, and results plots have
 meaningful lazy boundaries. Sharing a lazy chunk does not mount hidden panels.
 Engine, worker protocol, frame-buffer semantics, V2 schema, URL format, saved-run
 format, and checkpoint format remain unchanged. The replaced Build/Run shell,
-unused panels, and old shell styles are retired after consumer checks; the SVG
-network renderer remains a live fallback.
+unused panels, and old shell styles are retired after consumer checks.
 
 Runtime tokens live in `styles/atelier.css`. `styles/components.css` contains
 shared feature styling. Avoid reintroducing old shell overrides or hardcoded

@@ -2,9 +2,6 @@
 // Pure functions used by NetworkGraphCanvas. Kept out of the React component
 // so they can be unit-tested independently and so the component file stays
 // focused on layout and event wiring.
-//
-// Edge / node colours mirror the SVG renderer so toggling between the two
-// implementations doesn't change perceived appearance.
 
 import { layerWeightOffset, layerBiasOffset } from '../../worker/frameBufferLayout.ts';
 
@@ -51,7 +48,7 @@ export function shouldRenderEdge(weight: number, filter: EdgeFilter): boolean {
     return true;
 }
 
-// ── Visual constants (must match the SVG renderer for parity) ───────────────
+// ── Visual constants ───────────────
 
 export interface NodeGeometry {
     readonly width: number;
@@ -76,13 +73,10 @@ export function describeGraphNode(layerIdx: number, nodeIdx: number, layerCount:
 // Legacy fallback geometry remains available to standalone painter consumers.
 export const NODE_RADIUS = 14;
 export const EDGE_HIT_THRESHOLD = 6; // pixels, perpendicular distance for hover
-export const NODE_HIT_PADDING = 4; // grow hit area a bit beyond the visible disc
-const LABEL_FONT = '600 10px Inter, sans-serif';
-const DEFAULT_PALETTE = { surface: '#1b1e21', text: '#eef0f2', muted: '#a4abb2', rule: '#46505a' };
+export const NODE_HIT_PADDING = 4; const DEFAULT_PALETTE = { surface: '#1b1e21', text: '#eef0f2', muted: '#a4abb2', rule: '#46505a' };
 type PainterPalette = typeof DEFAULT_PALETTE;
-const LABEL_Y = 20;
 
-// ── Colour helpers — identical formulas to the SVG component ───────────────
+// ── Colour helpers ───────────────
 
 export function nodeColor(value: number): string {
     const abs = Math.min(Math.abs(value), 2) / 2;
@@ -437,26 +431,6 @@ export function paintNodes(
         ctx.restore();
     }
 
-}
-
-/**
- * Layer header text (Input / Hidden N / Output). Plain fillText calls — one
- * per layer is cheap and there's no batching worth doing for ~5 strings.
- */
-export function paintLabels(
-    ctx: CanvasRenderingContext2D,
-    nodePositions: NodePos[][],
-    layerLabels: string[],
-    palette: PainterPalette = DEFAULT_PALETTE,
-): void {
-    ctx.font = LABEL_FONT;
-    ctx.fillStyle = palette.muted;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    for (let l = 0; l < nodePositions.length; l++) {
-        const x = nodePositions[l][0]?.x ?? 0;
-        ctx.fillText(layerLabels[l] ?? '', x, LABEL_Y);
-    }
 }
 
 // ── Hit-tests ───────────────────────────────────────────────────────────────
