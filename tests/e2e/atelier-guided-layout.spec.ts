@@ -26,7 +26,8 @@ for (const width of [1440, 1280, 390]) {
                 if (width >= 1200) {
                     expect(Math.abs(lessonBox!.y - workspaceBox!.y)).toBeLessThanOrEqual(1);
                     expect(lessonBox!.x).toBeGreaterThan(workspaceBox!.x + workspaceBox!.width);
-                } else expect(lessonBox!.y).toBeGreaterThanOrEqual(workspaceBox!.y + workspaceBox!.height);
+                } else if (width > 900) expect(lessonBox!.y).toBeGreaterThanOrEqual(workspaceBox!.y + workspaceBox!.height);
+                else expect(lessonBox!.y + lessonBox!.height).toBeLessThanOrEqual(workspaceBox!.y);
                 expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
             }
         }
