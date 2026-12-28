@@ -876,14 +876,19 @@ describe('GuidedLessonPanel', () => {
             .toHaveValue('lesson-regression-plane-baseline');
     });
 
-    it('defaults to collapsed on compact screens once a lesson is active', async () => {
+    it('opens on the first step when a lesson starts on a compact screen, and still collapses', async () => {
         mockCompactLessonDrawer(true);
         const user = userEvent.setup();
         render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
 
         await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
 
-        expect(await screen.findByRole('button', { name: 'Expand guided lesson drawer' }))
+        expect(await screen.findByRole('button', { name: 'Next lesson step' })).toBeVisible();
+        const collapse = screen.getByRole('button', { name: 'Collapse guided lesson drawer' });
+        expect(collapse).toHaveAttribute('aria-expanded', 'true');
+
+        await user.click(collapse);
+        expect(screen.getByRole('button', { name: 'Expand guided lesson drawer' }))
             .toHaveAttribute('aria-expanded', 'false');
         expect(screen.queryByRole('button', { name: 'Next lesson step' })).not.toBeInTheDocument();
     });

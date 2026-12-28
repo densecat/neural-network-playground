@@ -193,6 +193,8 @@ export const GuidedLessonPanel = memo(function GuidedLessonPanel({
             setActiveLessonId(lesson.id);
             setActiveStepIndex(0);
             setActiveLessonStep(lesson.id, 0);
+            // Whoever just started a lesson needs its first step, on any screen size.
+            setIsDrawerOpen(true);
             focusStep(lesson.steps[0]);
         } catch (error) {
             if (usePlaygroundStore.getState().preparation.requestId === requestId) {
