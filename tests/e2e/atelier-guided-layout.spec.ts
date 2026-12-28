@@ -8,7 +8,6 @@ for (const width of [1440, 1280, 390]) {
         await ready(page);
         await page.getByRole('button', { name: 'Lessons', exact: true }).click();
         if (width < 900) {
-            await page.getByRole('button', { name: 'Expand guided lesson drawer' }).click();
             await page.getByRole('combobox', { name: 'Guided lesson', exact: true }).selectOption({ label: 'Circle With One Hidden Layer' });
         } else await page.locator('.lesson-list').getByRole('button', { name: /Circle With One Hidden Layer/ }).click();
         await page.getByRole('button', { name: 'Start lesson and reset', exact: true }).click();

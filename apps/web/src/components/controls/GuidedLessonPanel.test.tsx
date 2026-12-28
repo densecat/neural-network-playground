@@ -864,22 +864,78 @@ describe('GuidedLessonPanel', () => {
             screen.getByRole('combobox', { name: 'Guided lesson' }),
             'lesson-regression-plane-baseline',
         );
+        await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
+        await screen.findByText('Step 1 of 4');
         await user.click(screen.getByRole('button', { name: 'Collapse guided lesson drawer' }));
         expect(screen.getByRole('button', { name: 'Expand guided lesson drawer' }))
             .toHaveAttribute('aria-expanded', 'false');
 
         await user.click(screen.getByRole('button', { name: 'Expand guided lesson drawer' }));
+        await user.click(screen.getByRole('button', { name: 'All lessons' }));
         expect(screen.getByRole('combobox', { name: 'Guided lesson' }))
             .toHaveValue('lesson-regression-plane-baseline');
     });
 
-    it('defaults to collapsed on compact screens', () => {
+    it('defaults to collapsed on compact screens once a lesson is active', async () => {
         mockCompactLessonDrawer(true);
+        const user = userEvent.setup();
         render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
+
+        await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
+
+        expect(await screen.findByRole('button', { name: 'Expand guided lesson drawer' }))
+            .toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByRole('button', { name: 'Next lesson step' })).not.toBeInTheDocument();
+    });
+
+    it('always shows the lesson library, without a drawer control, on compact screens', () => {
+        mockCompactLessonDrawer(true);
+        const { container } = render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
+
+        expect(screen.getByRole('combobox', { name: 'Guided lesson' })).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Start lesson and reset' })).toBeVisible();
+        expect(screen.queryByRole('button', { name: /guided lesson drawer/ })).not.toBeInTheDocument();
+        expect(container.querySelector('.lesson-heading')).toBeNull();
+    });
+
+    it('shows preparation progress and failure in the compact library', async () => {
+        mockCompactLessonDrawer(true);
+        const user = userEvent.setup();
+        let resolveApply!: (result: ApplyResult) => void;
+        const pending = new Promise<ApplyResult>((resolve) => {
+            resolveApply = resolve;
+        });
+        usePlaygroundStore.setState({ applyRecipe: vi.fn(() => pending) });
+        render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
+
+        await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
+        expect(screen.getByRole('status')).toHaveTextContent('Preparing lesson');
+
+        await act(async () => {
+            resolveApply({
+                ok: false,
+                issues: [{ code: 'invalid-field', path: 'recipe', message: 'Compact failure' }],
+            });
+            await pending;
+        });
+
+        expect(screen.getByRole('alert')).toHaveTextContent('recipe: Compact failure');
+        expect(screen.getByRole('button', { name: 'Retry lesson' })).toBeEnabled();
+    });
+
+    it('keeps the active panel drawer state across a visit to the library', async () => {
+        const user = userEvent.setup();
+        render(<GuidedLessonPanel onReset={vi.fn()} onHighlightChange={vi.fn()} />);
+        await user.click(screen.getByRole('button', { name: 'Start lesson and reset' }));
+        await user.click(await screen.findByRole('button', { name: 'Collapse guided lesson drawer' }));
+
+        act(() => useLayoutStore.getState().navigate('lessons'));
+        expect(screen.queryByRole('button', { name: /guided lesson drawer/ })).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Resume Single Neuron Linear Separator' }));
 
         expect(screen.getByRole('button', { name: 'Expand guided lesson drawer' }))
             .toHaveAttribute('aria-expanded', 'false');
-        expect(screen.queryByRole('button', { name: 'Start lesson and reset' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Next lesson step' })).not.toBeInTheDocument();
     });
 
     it('clears the active highlight when an active lesson unmounts', async () => {

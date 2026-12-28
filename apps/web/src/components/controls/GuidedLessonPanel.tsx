@@ -232,11 +232,11 @@ export const GuidedLessonPanel = memo(function GuidedLessonPanel({
 
     return (
         <aside className={`guided-lesson atelier-lessons ${activeStep ? 'guided-lesson--active' : ''} ${showLibrary ? 'atelier-lessons--library' : 'atelier-lessons--panel'}`} aria-label="Guided lesson mode" aria-busy={isStarting}>
-            <header className="lesson-heading">
-                <div>{!showLibrary && <><small>Active lesson</small><h2>{activeLesson!.title}</h2></>}</div>
+            {!showLibrary && <header className="lesson-heading">
+                <div><small>Active lesson</small><h2>{activeLesson!.title}</h2></div>
                 <button type="button" aria-label={isDrawerOpen ? 'Collapse guided lesson drawer' : 'Expand guided lesson drawer'} aria-expanded={isDrawerOpen} onClick={() => setIsDrawerOpen(!isDrawerOpen)}>{isDrawerOpen ? '−' : '+'}</button>
-            </header>
-            {isDrawerOpen && <>
+            </header>}
+            {(showLibrary || isDrawerOpen) && <>
                 {isStarting && <p role="status">Preparing lesson. Navigation resumes when preparation finishes.</p>}
                 {lessonError && <div role="alert">{lessonError}<button type="button" disabled={isStarting} onClick={() => onNavigate(() => { void startLesson(getLessonDefinition(lastStartLesson.current)!); })}>Retry lesson</button></div>}
                 {showLibrary ? <div className="lesson-library">
