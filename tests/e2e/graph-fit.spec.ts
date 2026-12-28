@@ -21,6 +21,21 @@ async function applyLargestNetwork(page: Page) {
     await ready(page);
 }
 
+test('the wheel scrolls the page once a large graph cannot zoom out further', async ({ page }) => {
+    await load(page, 1024, 768);
+    await applyLargestNetwork(page);
+    await workspace(page, 'Network');
+    const plot = page.locator('.network-graph-plot');
+    await plot.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await expect(page.locator('.network-graph-controls__zoom')).toHaveText(/%/);
+    const before = await page.evaluate(() => window.scrollY);
+    const box = (await plot.boundingBox())!;
+    await page.mouse.move(box.x + 4, 300);
+    for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 100); await page.waitForTimeout(50); }
+    await expect(page.locator('.network-graph-controls__zoom')).toHaveText('80%');
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before + 50);
+});
+
 /** Neuron targets relative to the plot that clips them. */
 function measure(page: Page) {
     return page.locator('.network-graph-plot').evaluate((plot) => {

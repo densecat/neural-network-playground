@@ -150,7 +150,10 @@ export const GuidedLessonPanel = memo(function GuidedLessonPanel({
     useEffect(() => {
         if (typeof window.matchMedia !== 'function') return;
         const media = window.matchMedia(COMPACT_DRAWER_QUERY);
-        const syncDrawerDefault = () => setIsDrawerOpen(!media.matches);
+        // Resizing must not hide the step someone is following.
+        const syncDrawerDefault = () => {
+            if (!useLayoutStore.getState().activeLessonId) setIsDrawerOpen(!media.matches);
+        };
 
         syncDrawerDefault();
         media.addEventListener?.('change', syncDrawerDefault);

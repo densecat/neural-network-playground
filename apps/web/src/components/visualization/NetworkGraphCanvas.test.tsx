@@ -387,6 +387,20 @@ describe('NetworkGraphCanvas fit and refit', () => {
         expect(nodeLeft(container, '0:0')).not.toBe(fitted);
     });
 
+    it('keeps refitting, and leaves the wheel to the page, when zoom is already at its limit', () => {
+        setHidden([8, 8, 8, 8, 8, 8]);
+        const { container } = render(<NetworkGraphCanvas />);
+        resize(358, 544);
+        expect(zoomText(container)).toBe('80%');
+        fireEvent.click(screen.getByRole('button', { name: 'Zoom out graph' }));
+        const surface = container.querySelector('.network-graph-plot > canvas')!;
+        // fireEvent returns false when the handler prevented the default scroll.
+        expect(fireEvent.wheel(surface, { deltaY: 100 })).toBe(true);
+        resize(1600, 800);
+        expect(zoomText(container)).toBe('100%');
+        expect(fireEvent.wheel(surface, { deltaY: 100 })).toBe(false);
+    });
+
     it('keeps a manual pan across resizes', () => {
         const { container } = render(<NetworkGraphCanvas />);
         resize(800, 400);

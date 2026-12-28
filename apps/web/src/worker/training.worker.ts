@@ -2492,7 +2492,16 @@ function handleStreamCommand(cmd: unknown): void {
                     requireV2Runtime();
                     const wasRunning = state.running;
                     stopInternalLoop();
-                    if (wasRunning) forceAndPublishEvaluationV2('pause');
+                    if (wasRunning) {
+                        const evaluation = forceAndPublishEvaluationV2('pause');
+                        // Back-pressure may have skipped the last frames, so
+                        // publish grids and weights for the evaluated model.
+                        if (state.streamPort) {
+                            prepareStoppedSnapshot(evaluation, false);
+                            const { message, transferables } = packSnapshotMessage(computeSnapshot({ lightweight: true }));
+                            state.streamPort.postMessage(message, transferables);
+                        }
+                    }
                     postStatus('paused');
                 });
                 break;

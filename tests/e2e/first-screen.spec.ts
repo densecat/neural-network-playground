@@ -174,9 +174,25 @@ test('a lesson started on a phone leads the workspace and keeps its state', asyn
     await expect.poll(async () => (await panel.boundingBox())!.x).toBeGreaterThan(700);
     await expect(panel.getByText(/^Step 2 of/)).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
-    // The panel's drawer collapses on becoming narrow; opening it shows the same step.
-    await panel.getByRole('button', { name: 'Expand guided lesson drawer' }).click();
+    // A resize never hides the step someone is following.
     await expect(panel.getByText(/^Step 2 of/)).toBeVisible();
+});
+
+test('pausing leaves the prediction map at the reported step', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('./');
+    await ready(page);
+    await page.getByLabel('Steps per frame').selectOption('50');
+    for (let round = 0; round < 5; round++) {
+        await page.getByRole('button', { name: 'Play training', exact: true }).click();
+        await page.waitForTimeout(400);
+        await page.getByRole('button', { name: 'Pause training', exact: true }).click();
+        await expect.poll(async () => {
+            const step = Number(await transport(page).getAttribute('data-model-step'));
+            const grid = await page.getByText(/^Grid at step/).textContent();
+            return Number(grid!.replace(/\D/g, '')) - step;
+        }).toBe(0);
+    }
 });
 
 test('starting a lesson from down the page shows its first step at 1440px', async ({ page }) => {

@@ -337,6 +337,8 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
     const [edgeFilter, setEdgeFilter] = useState<EdgeFilter>('all');
     const [viewMode, setViewMode] = useState<GraphViewMode>('weights');
     const [viewport, setViewport] = useState<Viewport>({ zoom: 1, panX: 0, panY: 0 });
+    const zoomRef = useRef(viewport.zoom);
+    zoomRef.current = viewport.zoom;
     const dragRef = useRef<{ pointerId: number; x: number; y: number; startX: number; startY: number; moved: boolean } | null>(null);
     const previousWeightsRef = useRef<Float32Array | null>(null);
 
@@ -573,6 +575,8 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
     }, [topologyKey, containerSize, fitGraphToView]);
 
     const zoomGraph = useCallback((direction: 1 | -1) => {
+        // At a zoom limit nothing changes, so the view keeps refitting.
+        if (zoomRef.current === (direction > 0 ? MAX_ZOOM : MIN_ZOOM)) return;
         viewAdjustedRef.current = true;
         setViewport((current) => {
             const nextZoom = clampZoom(direction > 0 ? current.zoom * ZOOM_STEP : current.zoom / ZOOM_STEP);
@@ -799,6 +803,8 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         const canvas = canvasRef.current ?? svgRef.current;
         if (!canvas) return undefined;
         const handleWheel = (event: WheelEvent) => {
+            // At a zoom limit the page scrolls instead of trapping the wheel.
+            if (zoomRef.current === (event.deltaY < 0 ? MAX_ZOOM : MIN_ZOOM)) return;
             event.preventDefault();
             const rect = canvas.getBoundingClientRect();
             const screenX = event.clientX - rect.left;

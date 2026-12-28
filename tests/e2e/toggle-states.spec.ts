@@ -106,3 +106,22 @@ for (const [width, height] of [[1440, 21], [390, 36]] as const) {
         expect(await status.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
     });
 }
+
+test('current sections and the chosen lesson stay distinct with forced colors', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('./');
+    await ready(page);
+    await workspace(page, 'Setup');
+    const sections = page.getByRole('navigation', { name: 'Setup sections' }).getByRole('button');
+    const underline = (button: Locator) => button.evaluate((e) => getComputedStyle(e).borderBottomWidth);
+    expect(await underline(sections.nth(0))).toBe('3px');
+    expect(await underline(sections.nth(1))).toBe('1px');
+
+    await page.getByRole('button', { name: 'Lessons', exact: true }).click();
+    const lessons = page.locator('.lesson-list button');
+    await expect(lessons.nth(0)).toHaveAttribute('aria-pressed', 'true');
+    const [chosen, other] = [await look(lessons.nth(0)), await look(lessons.nth(1))];
+    expect(chosen.background).not.toBe(other.background);
+    expect(contrast(chosen.color, chosen.background)).toBeGreaterThanOrEqual(4.5);
+});
