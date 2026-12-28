@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { applyPreset, expectEvidence, identity, learning, ready, transport, utility, workspace } from './atelier-helpers';
+import { applyPreset, expectEvidence, identity, lab, labTabs, learning, play, ready, transport } from './atelier-helpers';
 
 const MEMORY_KEY = 'nn-playground-experiment-memory-v2';
 const XOR = 'XOR Needs Hidden Layers';
@@ -19,7 +19,7 @@ for (const viewport of [{ width: 1437, height: 742 }, { width: 735, height: 860 
         await learning(page);
         await page.getByRole('button', { name: 'Run one training step', exact: true }).click();
         await expectEvidence(page, 1);
-        await workspace(page, 'Network');
+        await play(page);
         const before = await identity(page);
         expect(before.generation).not.toBeNull();
         const targets = page.getByRole('group', { name: 'Select a neuron', exact: true });
@@ -37,26 +37,24 @@ for (const viewport of [{ width: 1437, height: 742 }, { width: 735, height: 860 
         await expect(second).toHaveAttribute('aria-pressed', 'true');
         await expect(first).toHaveAttribute('aria-pressed', 'false');
         await expect(details).toContainText('Hidden 1 · neuron 2');
-        for (const guidance of ['beginner', 'explore', 'lab']) {
-            await utility(page, 'Guidance');
-            await page.getByRole('combobox', { name: 'Explanation density' }).selectOption(guidance);
-            await page.keyboard.press('Escape');
-            await expect(second).toHaveAttribute('aria-pressed', 'true');
+        for (const section of ['Setup', 'Numbers', 'Under the hood', 'Saved', 'Code'] as const) {
+            await lab(page, section);
+            // Below 1200px the Lab takes the network's place.
+            await expect(targets).toHaveCount(viewport.width >= 1200 ? 1 : 0);
             expect(await identity(page)).toEqual(before);
         }
-        await workspace(page, 'Setup');
-        await expect(targets).toHaveCount(0);
-        await workspace(page, 'Network');
+        await play(page);
         await expect(second).toHaveAttribute('aria-pressed', 'true');
-        const tabs = page.getByRole('tablist', { name: 'Experiment workspace' });
-        await tabs.getByRole('tab', { name: 'Network', exact: true }).focus();
+        await lab(page, 'Setup');
+        const tabs = labTabs(page);
+        await tabs.getByRole('tab', { name: 'Setup', exact: true }).focus();
         await page.keyboard.press('ArrowRight');
-        await expect(tabs.getByRole('tab', { name: 'Results', exact: true })).toBeFocused();
+        await expect(tabs.getByRole('tab', { name: 'Numbers', exact: true })).toBeFocused();
         await page.keyboard.press('End');
-        await expect(tabs.getByRole('tab', { name: 'Inspect', exact: true })).toBeFocused();
+        await expect(tabs.getByRole('tab', { name: 'Code', exact: true })).toBeFocused();
         await page.keyboard.press('Home');
         await expect(tabs.getByRole('tab', { name: 'Setup', exact: true })).toBeFocused();
-        await workspace(page, 'Network');
+        await play(page);
         await expect(second).toHaveAttribute('aria-pressed', 'true');
         expect(await identity(page)).toEqual(before);
         await details.getByRole('button', { name: 'Clear selection', exact: true }).click();
@@ -73,7 +71,7 @@ for (const viewport of [{ width: 1437, height: 742 }, { width: 735, height: 860 
         await first.click();
         await expect(details).toHaveCount(1);
         await applyPreset(page, THREE_CLASS);
-        await workspace(page, 'Network');
+        await play(page);
         await expect(details).toHaveCount(0);
         await expect(targets.locator('[aria-pressed="true"]')).toHaveCount(0);
         await info.attach('selection-identity', { body: Buffer.from(JSON.stringify({ viewport, before, after: await identity(page) }, null, 2)), contentType: 'application/json' });
@@ -106,7 +104,7 @@ for (const width of [1437, 320]) {
         await learning(page);
         await page.getByRole('button', { name: 'Run one training step', exact: true }).click();
         await expectEvidence(page, 1);
-        await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+        await lab(page, 'Saved');
         const history = page.locator('.saved-runs');
         await history.getByRole('button', { name: 'Save current run', exact: true }).click();
         await expect(history.getByRole('button', { name: 'Retry saving', exact: true })).toBeEnabled();
@@ -125,7 +123,7 @@ for (const width of [1437, 320]) {
         expect((await writes())[1]).toBe(intended);
         await expect(history.getByRole('button', { name: 'Retry saving', exact: true })).toBeEnabled();
         await applyPreset(page, THREE_CLASS);
-        await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+        await lab(page, 'Saved');
         await expect(history.getByRole('button', { name: 'Save current run', exact: true })).toBeDisabled();
         await page.evaluate(() => { (window as ProbeWindow).__precisionPersistenceProbe.reject = false; });
         await history.getByRole('button', { name: 'Retry saving', exact: true }).click();
@@ -136,7 +134,7 @@ for (const width of [1437, 320]) {
         expect(await writes()).toEqual([intended, intended, intended]);
         await info.attach('exact-retry-artifact', { body: Buffer.from(JSON.stringify({ intended: JSON.parse(intended), persisted: JSON.parse(stored!), attempts: (await writes()).length }, null, 2)), contentType: 'application/json' });
         await page.reload();
-        await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+        await lab(page, 'Saved');
         await expect(history.getByRole('article')).toHaveCount(1);
         const reloaded = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).records, MEMORY_KEY);
         expect(reloaded[0].snapshot.model.step).toBe(1);

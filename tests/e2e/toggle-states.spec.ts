@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { learning, ready, transport, workspace } from './atelier-helpers';
+import { lab, labTabs, learning, menu, ready, setTheme, transport } from './atelier-helpers';
 
 async function look(button: Locator) {
     return button.evaluate((element) => {
@@ -61,20 +61,18 @@ for (const theme of ['light', 'dark'] as const) {
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.goto('./');
         await ready(page);
-        await page.getByLabel('Color theme').selectOption(theme);
+        await setTheme(page, theme);
 
-        await workspace(page, 'Network');
+        await lab(page, 'Under the hood');
         await expectSelection(page, page.getByRole('group', { name: 'Topology view mode' }).getByRole('button'), 0, 1);
-        await expectSelection(page, page.locator('.network-graph-legend__filters button'), 0, 1);
+        await expectSelection(page, page.getByRole('group', { name: 'Edge filter' }).getByRole('button'), 0, 1);
 
         await learning(page);
         await expectSelection(page, page.locator('.chart-tabs button'), 0, 1);
 
-        await page.getByRole('tab', { name: 'Prediction', exact: true }).click();
         await expectSelection(page, page.locator('.decision-overlay-controls button'), 0, 1);
 
-        await workspace(page, 'Setup');
-        await page.getByRole('navigation', { name: 'Setup sections' }).getByRole('button', { name: 'Data', exact: true }).click();
+        await lab(page, 'Setup');
         const presets = page.getByRole('group', { name: 'Sample count presets' }).getByRole('button');
         const current = (await presets.evaluateAll((all) => all.map((b) => b.getAttribute('aria-pressed')))).indexOf('true');
         await expectSelection(page, presets, current, current === 0 ? 1 : 0);
@@ -85,7 +83,7 @@ test('selected toggles stay distinct with forced colors', async ({ page }) => {
     await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
     await page.goto('./');
     await ready(page);
-    await workspace(page, 'Network');
+    await lab(page, 'Under the hood');
     const modes = page.getByRole('group', { name: 'Topology view mode' }).getByRole('button');
     await page.mouse.move(0, 0);
     const [selected, unselected] = [await look(modes.nth(0)), await look(modes.nth(1))];
@@ -93,7 +91,7 @@ test('selected toggles stay distinct with forced colors', async ({ page }) => {
     expect(contrast(selected.color, selected.background)).toBeGreaterThanOrEqual(4.5);
 });
 
-for (const [width, height] of [[1440, 21], [390, 36]] as const) {
+for (const [width, height] of [[1440, 20], [390, 20]] as const) {
     test(`transport status reserves its line at ${width}px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 844 });
         await page.goto('./');
@@ -107,18 +105,18 @@ for (const [width, height] of [[1440, 21], [390, 36]] as const) {
     });
 }
 
-test('current sections and the chosen lesson stay distinct with forced colors', async ({ page }) => {
+test('the open screen, Lab section and chosen lesson stay distinct with forced colors', async ({ page }) => {
     await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto('./');
     await ready(page);
-    await workspace(page, 'Setup');
-    const sections = page.getByRole('navigation', { name: 'Setup sections' }).getByRole('button');
+    await lab(page, 'Setup');
+    const sections = labTabs(page).getByRole('tab');
     const underline = (button: Locator) => button.evaluate((e) => getComputedStyle(e).borderBottomWidth);
     expect(await underline(sections.nth(0))).toBe('3px');
-    expect(await underline(sections.nth(1))).toBe('1px');
+    expect(await underline(sections.nth(1))).toBe('0px');
 
-    await page.getByRole('button', { name: 'Lessons', exact: true }).click();
+    await menu(page, 'Lessons');
     const lessons = page.locator('.lesson-list button');
     await expect(lessons.nth(0)).toHaveAttribute('aria-pressed', 'true');
     const [chosen, other] = [await look(lessons.nth(0)), await look(lessons.nth(1))];

@@ -1,11 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ready } from './atelier-helpers';
+import { menu, ready } from './atelier-helpers';
 
 async function openLessons(page: Page, width: number, height = 900) {
     await page.setViewportSize({ width, height });
     await page.goto('./');
     await ready(page);
-    await page.getByRole('button', { name: 'Lessons', exact: true }).click();
+    await menu(page, 'Lessons');
     await expect(page.getByRole('complementary', { name: 'Guided lesson mode' })).toBeVisible();
 }
 
@@ -28,7 +28,7 @@ for (const width of [1440, 900, 768, 760, 759, 390]) {
         await expect(page.getByRole('heading', { name: 'Single Neuron Linear Separator' })).toBeVisible();
 
         // Tab from the last control above the library reaches the visible picker.
-        await page.getByRole('region', { name: 'Training controls' }).getByText('Ready · choose Play to begin').focus();
+        await page.getByRole('button', { name: 'More', exact: true }).focus();
         await page.keyboard.press('Tab');
         if (compact) {
             await expect(select).toBeFocused();

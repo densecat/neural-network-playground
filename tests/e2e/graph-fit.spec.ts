@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { applyPreset, ready, transport, workspace } from './atelier-helpers';
+import { applyPreset, lab, play, ready, transport } from './atelier-helpers';
 
 const SPIRAL = 'Spiral with Deeper Network';
 
@@ -10,8 +10,7 @@ async function load(page: Page, width: number, height = 900) {
 }
 
 async function applyLargestNetwork(page: Page) {
-    await workspace(page, 'Setup');
-    await page.getByRole('navigation', { name: 'Setup sections' }).getByRole('button', { name: 'Inputs & layers', exact: true }).click();
+    await lab(page, 'Setup');
     const add = page.getByRole('button', { name: '+ Add hidden layer' });
     while (await add.isEnabled()) await add.click();
     for (let layer = 1; layer <= 6; layer++) await page.getByLabel(`Layer ${layer} neurons`, { exact: true }).fill('16');
@@ -23,15 +22,20 @@ async function applyLargestNetwork(page: Page) {
 test('the wheel scrolls the page once a large graph cannot zoom out further', async ({ page }) => {
     await load(page, 1024, 768);
     await applyLargestNetwork(page);
-    await workspace(page, 'Network');
+    await play(page);
     const plot = page.locator('.network-graph-plot');
     await plot.evaluate((element) => element.scrollIntoView({ block: 'start' }));
-    await expect(page.locator('.network-graph-controls__zoom')).toHaveText(/%/);
+    const node = page.locator('[data-neuron-key="0:0"]');
+    const gap = async () => (await page.locator('[data-neuron-key="0:1"]').boundingBox())!.y - (await node.boundingBox())!.y;
+    const start = { gap: await gap() };
     const before = await page.evaluate(() => window.scrollY);
     const box = (await plot.boundingBox())!;
     await page.mouse.move(box.x + 4, 300);
+    await page.mouse.wheel(0, -100);
+    await expect.poll(gap).toBeGreaterThan(start.gap);
     for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 100); await page.waitForTimeout(50); }
-    await expect(page.locator('.network-graph-controls__zoom')).toHaveText('80%');
+    // Zoomed out as far as it goes, then handed over to the page.
+    expect(await gap()).toBeCloseTo(start.gap, 1);
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before + 50);
 });
 
@@ -48,11 +52,8 @@ function measure(page: Page) {
                 size: Math.min(rect.width, rect.height),
             };
         });
-        const legend = document.querySelector('.network-graph-legend')!.getBoundingClientRect();
         return {
             width: bounds.width, height: bounds.height, nodes,
-            legendGap: legend.top - bounds.bottom,
-            zoom: document.querySelector('.network-graph-controls__zoom')!.textContent,
         };
     });
 }
@@ -79,7 +80,6 @@ async function expectWhole(page: Page, info: string) {
     expect(cutVertically(graph), `${info}: cut vertically`).toEqual([]);
     expect(cutHorizontally(graph), `${info}: cut horizontally`).toEqual([]);
     for (const node of graph.nodes) expect(node.size, `${info}: ${node.key} target`).toBeGreaterThanOrEqual(44 - 0.01);
-    expect(graph.legendGap, `${info}: legend below plot`).toBeGreaterThanOrEqual(-1);
     return graph;
 }
 
@@ -87,10 +87,10 @@ for (const width of [1440, 768, 390]) {
     test(`default and Spiral networks show every neuron at ${width}px`, async ({ page }, info) => {
         await load(page, width);
         for (const name of ['default', 'spiral'] as const) {
-            if (name === 'spiral') { await applyPreset(page, SPIRAL); await workspace(page, 'Network'); }
+            if (name === 'spiral') { await applyPreset(page, SPIRAL); await play(page); }
             const graph = await expectWhole(page, `${name} ${width}`);
             await info.attach(`${name}-${width}`, { body: JSON.stringify({ ...graph, nodes: graph.nodes.length }), contentType: 'application/json' });
-            await page.locator('.network-graph-frame').screenshot({ path: info.outputPath(`${name}-${width}.png`) });
+            await page.locator('.network-graph-container').screenshot({ path: info.outputPath(`${name}-${width}.png`) });
         }
     });
 }
@@ -98,7 +98,7 @@ for (const width of [1440, 768, 390]) {
 test('an untouched graph refits from desktop to phone and back', async ({ page }) => {
     await load(page, 1440);
     await applyPreset(page, SPIRAL);
-    await workspace(page, 'Network');
+    await play(page);
     // Retry each whole check: on a slow machine the old view can hold still long enough to look settled.
     let desktop!: Graph;
     await expect(async () => {
@@ -115,7 +115,6 @@ test('an untouched graph refits from desktop to phone and back', async ({ page }
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(async () => {
         const back = await expectWhole(page, 'desktop again');
-        expect(back.zoom).toBe(desktop.zoom);
         expect(back.nodes.length).toBe(desktop.nodes.length);
         back.nodes.forEach((node, i) => {
             expect(Math.abs(node.left - desktop.nodes[i].left)).toBeLessThanOrEqual(1);
@@ -124,27 +123,35 @@ test('an untouched graph refits from desktop to phone and back', async ({ page }
     }).toPass({ timeout: 10_000 });
 });
 
-test('a manual zoom survives a resize and Fit restores the whole network', async ({ page }) => {
+test('zoom buttons appear once needed, and Fit restores the whole network', async ({ page }) => {
     await load(page, 1440);
-    await page.getByRole('button', { name: 'Zoom in graph' }).click();
-    await expect(page.locator('.network-graph-controls__zoom')).toHaveText('125%');
-    await page.setViewportSize({ width: 1024, height: 900 });
-    expect((await settled(page)).zoom).toBe('125%');
+    const zoomIn = page.getByRole('button', { name: 'Zoom in graph' });
+    await expect(zoomIn).toHaveCount(0);
+    const plot = page.locator('.network-graph-plot');
+    const box = (await plot.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 8);
+    await page.mouse.wheel(0, -100);
+    await zoomIn.click();
+    const spread = (graph: Graph) => Math.max(...graph.nodes.map((node) => node.left)) - Math.min(...graph.nodes.map((node) => node.left));
+    // A manual zoom survives a resize.
+    await page.setViewportSize({ width: 1300, height: 900 });
+    const kept = spread(await settled(page));
     await page.getByRole('button', { name: 'Fit graph to view' }).click();
-    await expectWhole(page, 'after Fit');
+    expect(kept).toBeGreaterThan(1.1 * spread(await expectWhole(page, 'after Fit')));
+    await expect(zoomIn).toHaveCount(0);
 });
 
 for (const width of [1440, 390]) {
     test(`the largest network stays reachable at ${width}px`, async ({ page }, info) => {
         await load(page, width);
         await applyLargestNetwork(page);
-        await workspace(page, 'Network');
+        await play(page);
         const graph = await settled(page);
         expect(graph.nodes.length).toBe(2 + 6 * 16 + 1);
         expect(cutVertically(graph)).toEqual([]);
         for (const node of graph.nodes) expect(node.size).toBeGreaterThanOrEqual(44 - 0.01);
         expect(cutHorizontally(graph).filter((key) => key.startsWith('0:')), 'input layer visible').toEqual([]);
-        await page.locator('.network-graph-frame').screenshot({ path: info.outputPath(`largest-${width}.png`) });
+        await page.locator('.network-graph-container').screenshot({ path: info.outputPath(`largest-${width}.png`) });
         if (cutHorizontally(graph).length > 0) await expect(page.locator('.network-graph-more')).toBeVisible();
 
         // The far layer can be reached by dragging the background sideways.
@@ -167,9 +174,9 @@ for (const width of [1440, 390]) {
 test('training does not move a graph that grew for its topology', async ({ page }) => {
     await load(page, 390, 844);
     await applyPreset(page, SPIRAL);
-    await workspace(page, 'Network');
+    await play(page);
     const before = await expectWhole(page, 'before');
-    const frame = page.locator('.network-graph-frame');
+    const frame = page.locator('.network-graph-container');
     const size = await frame.boundingBox();
     await page.getByRole('combobox', { name: 'Steps per frame' }).selectOption('50');
     await page.getByRole('button', { name: 'Play training', exact: true }).click();

@@ -1,6 +1,6 @@
 import process from 'node:process';
 import { expect, test } from '@playwright/test';
-import { identity, ready, transport } from './atelier-helpers';
+import { identity, labTabs, ready, transport } from './atelier-helpers';
 
 for (const zoom of [1, 2]) {
     test(`Setup fields and Apply stay reachable by keyboard at ${zoom * 100}% document zoom`, async ({ page, browserName }) => {
@@ -13,29 +13,21 @@ for (const zoom of [1, 2]) {
         }, zoom);
 
         const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
-        const tabs = page.getByRole('tablist', { name: 'Experiment workspace' });
-        await tabs.getByRole('tab', { name: 'Network', exact: true }).focus();
-        await page.keyboard.press('Home');
-        const setupTab = tabs.getByRole('tab', { name: 'Setup', exact: true });
-        await expect(setupTab).toBeFocused();
-        await expect(setupTab).toHaveAttribute('aria-selected', 'true');
-
-        const sections = page.getByRole('navigation', { name: 'Setup sections' });
-        for (const name of ['Data', 'Inputs & layers', 'Training']) {
-            await page.keyboard.press(tab);
-            await expect(sections.getByRole('button', { name, exact: true })).toBeFocused();
-        }
+        await page.getByRole('button', { name: 'Lab', exact: true }).focus();
         await page.keyboard.press('Enter');
+        const setupTab = labTabs(page).getByRole('tab', { name: 'Setup', exact: true });
+        await expect(setupTab).toHaveAttribute('aria-selected', 'true');
+        await setupTab.focus();
         const setup = page.getByRole('region', { name: 'Experiment setup' });
-        await expect(sections.getByRole('button', { name: 'Training', exact: true })).toHaveAttribute('aria-current', 'page');
         await expect(setup.locator('.atelier-setup-fields')).toHaveCSS('overflow-y', 'visible');
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 
         const before = await identity(page);
         const initialScroll = await page.evaluate(() => window.scrollY);
-        await page.keyboard.press(tab);
-        await page.keyboard.press(tab);
         const learningRate = setup.getByRole('textbox', { name: 'Learning rate', exact: true });
+        for (let attempt = 0; attempt < 80 && !await learningRate.evaluate((node) => node === document.activeElement); attempt++) {
+            await page.keyboard.press(tab);
+        }
         await expect(learningRate).toBeFocused();
         await page.keyboard.press('ControlOrMeta+A');
         await page.keyboard.insertText('0.019');

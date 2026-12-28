@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { applyPreset, expectEvidence, learning, ready, transport, utility, workspace } from './atelier-helpers';
+import { applyPreset, expectEvidence, lab, learning, play, ready, transport } from './atelier-helpers';
 
 type Resource = { url: string; status: number; contentType: string };
 
@@ -57,9 +57,8 @@ async function readyAtZero(page: Page, url: string) {
     await ready(page);
     await expect(transport(page)).toHaveAttribute('data-status', 'idle');
     await expectEvidence(page, 0);
-    await utility(page, 'Session checkpoints');
+    await lab(page, 'Saved');
     await expect(page.getByRole('slider', { name: 'Checkpoint timeline' })).toHaveAttribute('aria-valuetext', 'Step 0');
-    await page.keyboard.press('Escape');
 }
 
 function externalTarget(baseURL: string | undefined, info: TestInfo): string {
@@ -97,21 +96,19 @@ test('project hosting resolves lazy evidence and reopens an unchanged shared rec
         await readyAtZero(page, target);
         await applyPreset(page, 'XOR Needs Hidden Layers');
         await expect(page).toHaveURL(/#v=2&r=/);
-        await workspace(page, 'Inspect');
+        await lab(page, 'Under the hood');
         await expect(page.locator('.inspection-panel')).toBeVisible();
         // Saved/export utilities stay off initial and diagnostics paths.
         expect(observed.resources.some(({ url }) => /\/WorkspaceUtilities-[^/]+\.js$/.test(new URL(url).pathname))).toBe(false);
-        await utility(page, 'Export / import');
+        await lab(page, 'Code');
         await expect(page.getByRole('button', { name:'Export JSON setup',exact:true })).toBeVisible();
-        await page.getByRole('tab', { name:'Code',exact:true }).click();
         await page.getByRole('tab', { name:'NumPy',exact:true }).click();
         await expect(page.getByRole('tabpanel', { name:'NumPy',exact:true })).toContainText('import numpy as np');
-        await page.keyboard.press('Escape');
-        await page.getByRole('button', { name:'Saved runs',exact:true }).click();
+        await lab(page, 'Saved');
         await expect(page.locator('.saved-runs')).toContainText('Saved evidence includes a recipe and full evaluation, without trained parameters. Applying a recipe starts a fresh model.');
         for (const prefix of ['InspectionPanel', 'CodeExportPanel', 'WorkspaceUtilities']) expectChunk(observed.resources, target, prefix);
-        await workspace(page, 'Network');
-        const architecture = await page.getByLabel('Architecture summary', { exact:true }).textContent();
+        await play(page);
+        const architecture = await page.locator('#network-graph-desc').textContent();
         const sharedURL = page.url();
         expect(new URL(sharedURL).hash).toMatch(/^#v=2&r=/);
         expect(new URL(sharedURL).origin).toBe(new URL(target).origin);
@@ -121,8 +118,8 @@ test('project hosting resolves lazy evidence and reopens an unchanged shared rec
         const peerObserved = observeHosting(peer, target);
         try {
             await readyAtZero(peer, sharedURL);
-            await workspace(peer, 'Network');
-            await expect(peer.getByLabel('Architecture summary', { exact: true })).toHaveText(architecture ?? '');
+            await play(peer);
+            await expect(peer.locator('#network-graph-desc')).toHaveText(architecture ?? '');
             expect(peer.url()).toBe(sharedURL);
             expect(peerObserved.errors).toEqual([]);
         } finally {

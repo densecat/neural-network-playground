@@ -1,8 +1,8 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
-import { identity, ready, transport, utility, workspace } from './atelier-helpers';
+import { identity, lab, menu, play, ready, transport } from './atelier-helpers';
 
-for (const view of ['Setup', 'Network'] as const) {
+for (const view of ['Setup', 'Play'] as const) {
     test(`Signal Atelier retains readable reflow and usable controls at 200% document zoom in ${view}`, async ({ page }, info) => {
         await page.setViewportSize({ width: 735, height: 860 });
         const errors: string[] = [];
@@ -10,7 +10,8 @@ for (const view of ['Setup', 'Network'] as const) {
         page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
         await page.goto('./');
         await ready(page);
-        await workspace(page, view);
+        if (view === 'Setup') await lab(page, 'Setup');
+        else await play(page);
         const before = await identity(page);
         await page.evaluate(async () => { document.documentElement.style.zoom = '2'; await document.fonts.ready; });
         await expect(page.locator('html')).toHaveCSS('zoom', '2');
@@ -22,13 +23,15 @@ for (const view of ['Setup', 'Network'] as const) {
         await info.attach('document-zoom-geometry', { body: Buffer.from(JSON.stringify(geometry, null, 2)), contentType: 'application/json' });
         expect(geometry.overflow).toBeLessThanOrEqual(1);
         await expect(transport(page)).toHaveCSS('position', 'static');
-        for (const tab of ['Results', 'Inspect', view] as const) {
-            await workspace(page, tab);
-            await expect(page.getByRole('tablist', { name: 'Experiment workspace' }).getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true');
+        for (const section of ['Numbers', 'Under the hood', 'Saved', 'Code', 'Setup'] as const) {
+            await lab(page, section);
+            // Prediction and Errors & confusion, both in Numbers, used to overflow here in WebKit.
+            if (section === 'Numbers') await expect(page.getByRole('heading', { name: 'Errors & confusion' })).toBeVisible();
+            await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), section).toBeLessThanOrEqual(1);
         }
-        await utility(page, 'Guidance');
-        await page.getByRole('button', { name: 'Close Guidance', exact: true }).click();
-        await expect(page.getByRole('button', { name: 'Utilities', exact: true })).toBeFocused();
+        await menu(page, 'Shortcuts & help');
+        await page.getByRole('button', { name: 'Close Shortcuts & help', exact: true }).click();
+        await expect(page.getByRole('button', { name: 'More', exact: true })).toBeFocused();
         expect(await identity(page)).toEqual(before);
         await page.getByRole('button', { name: 'Run one training step' }).click();
         await expect(transport(page)).toHaveAttribute('data-model-step', '1');
@@ -42,17 +45,18 @@ test('phone transport and setup actions remain reachable without covering the fo
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('./');
     await ready(page);
-    await workspace(page, 'Setup');
-    await page.getByRole('navigation', { name: 'Setup sections' }).getByRole('button', { name: 'Inputs & layers', exact: true }).click();
+    await lab(page, 'Setup');
     const before = await identity(page);
     for (const [height, zoom] of [[844, 1], [599, 1], [601, 1], [844, 2], [844, 1]]) {
         await page.setViewportSize({ width: 390, height });
         await page.evaluate((value) => { document.documentElement.style.zoom = String(value); }, zoom);
-        await expect(transport(page)).toHaveCSS('position', 'static');
+        // Stuck to the bottom only where there is height to spare.
+        await expect(transport(page)).toHaveCSS('position', height / zoom > 600 ? 'sticky' : 'static');
         const seed = page.getByLabel('Model seed', { exact: true });
         await seed.focus();
         await seed.scrollIntoViewIfNeeded();
-        const [field, footer] = await Promise.all([seed.boundingBox(), page.locator('.atelier-setup-footer').boundingBox()]);
+        const [field, footer, bar] = await Promise.all([seed.boundingBox(), page.locator('.atelier-setup-footer').boundingBox(), transport(page).boundingBox()]);
+        expect(field!.y + field!.height).toBeLessThanOrEqual(bar!.y + 1);
         expect(field).not.toBeNull();
         expect(footer).not.toBeNull();
         expect(field!.y + field!.height).toBeLessThanOrEqual(footer!.y + 1);

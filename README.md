@@ -2,23 +2,23 @@
 
 An interactive, browser-based neural network playground for learning — inspired by [TensorFlow Playground](https://playground.tensorflow.org/).
 
-Build, train, and inspect neural networks in a spacious data → network → prediction workspace. Every plot and metric comes from the local training engine. No account or server computation is required.
+Press play and watch a small neural network work something out. Then open the Lab to change it, measure it and look inside. Every plot and metric comes from the local training engine. No account or server computation is required.
 
 ![Neural Network Playground screenshot](https://raw.githubusercontent.com/densecat/neural-network-playground/main/screenshot.png)
 
 ## Features
 
 - **Eleven datasets** — Nine classification datasets (including Three-Class), plus Plane and Multi-Gauss regression.
-- **Unified Setup** — Edit Dataset, Network, and Training together; Apply commits one validated recipe and Cancel discards the draft.
-- **Network workspace** — Square neuron activation maps, signed connection filters, local pan/zoom, and a focused neuron inspector.
-- **Live training and Results** — Play/Pause, Step, Reset, speed, session checkpoints, prediction overlays, learning histories, and task-aware confusion metrics.
+- **One screen** — The dots, the network and what it believes, with a question to answer and a play bar. It fits a laptop or a phone without scrolling.
+- **Look inside a neuron** — Select one to see its map, its bias and its strongest connections.
+- **The Lab** — Setup, Numbers, Under the hood, Saved and Code. It opens beside the network on a wide screen.
+- **Setup in one form** — Apply commits one validated recipe and Cancel discards the draft.
+- **Numbers** — Exact metrics, learning histories, prediction overlays and task-aware confusion metrics.
 - **Trace, Activations, and Gradients** — Inspect real samples, activation distributions, backpropagation, and diagnostic parameter probes with provenance.
 - **Local saved runs** — Save evaluated runs, download evidence as JSON or evaluation history as CSV, and compare compatible results. Choose **Try a variation** on a saved run to edit a copy in Setup and compare the next saved result with its baseline.
 - **Ten guided lessons** — Learn from single neurons through XOR, softmax, regression, regularization, and noisy data.
 - **Exports and sharing** — Pseudocode, NumPy, TensorFlow.js, configuration JSON, and shareable V2 setup links. Imported JSON is previewed before explicit Apply.
 - **System, Light, and Dark** — Follow the device or remember a chosen theme; plots repaint without changing training.
-- **Guidance and help** — More, Standard, or Compact explanations; every feature stays reachable.
-- **Responsive layouts** — Full desktop composition, dedicated tablet graph, and focused mobile regions with 44px controls.
 
 ## 🏗️ Architecture
 
@@ -61,26 +61,23 @@ See [Product-shell architecture](docs/architecture/product-shell.md),
 
 ## Workspace
 
-New visitors start at Playground → Network with the default experiment paused.
-Use Setup to stage a complete recipe, Results to inspect learning and prediction,
-and Inspect for paused diagnostics. Saved runs and Lessons are separate header
-destinations. The utility menu contains exports/imports, checkpoints, guidance,
-and help. Switching views or themes preserves the active training run.
+New visitors start on **Play** with an experiment that has not run yet. **Lab** opens
+the expert tools; **Share** opens the setup link; the ⋯ menu holds lessons, help
+and themes. Changing views or themes keeps the active training run.
 
 Press **Play** first: the starting experiment closes a fence around the blue dots
 within a few seconds. The line under the headline says how it is going.
 
 To compare training durations from the same model, pause training, open
-**Checkpoints**, choose a checkpoint and enter an optimizer-step budget.
+**Lab → Saved**, choose a checkpoint and enter an optimizer-step budget.
 **Branch from checkpoint** keeps the previous live model in the timeline. Use
 **Play** or **Step** to reach the limit. The endpoint is saved automatically,
 so you can restore either model for comparison. New checkpoints restore the shuffle
 state as well as the parameters and optimizer. The evaluation history and
 automatic-stop tracking start fresh on each branch.
 
-Guidance More, Standard, and Compact preserve the former Beginner, Explore, and
-Lab explanation densities. They do not hide tools. Navigation and theme are local
-preferences; shared experiment URLs contain the experiment document only. Existing
+Navigation and theme are local preferences; shared experiment URLs contain the
+experiment document only. Existing
 local layout preferences migrate without deleting the old key or saved records.
 
 ## 🚀 Quick Start

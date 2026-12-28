@@ -626,7 +626,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 }
 
 .cm-total--grand {
-    color: var(--color-accent);
+    color: var(--text-primary);
 }
 
 .cm-metrics {
@@ -927,7 +927,6 @@ input[type="range"]:focus-visible::-moz-range-thumb {
     line-height: 1.5;
     color: var(--text-secondary);
     white-space: pre;
-    overflow-x: auto;
     tab-size: 2;
 }
 .inspection__empty {

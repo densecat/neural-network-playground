@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { writeVisualGallery } from './atelier-visual-gallery';
-import { ready, workspace, utility, applyPreset, learning, transport } from './atelier-helpers';
+import { applyPreset, lab, learning, menu, play, ready, setTheme, transport } from './atelier-helpers';
 
 // Human-reviewed evidence only: opt in explicitly; never screenshot goldens.
 const output = resolve(process.env.ATELIER_VISUAL_OUTPUT ?? '../../outputs/nn-forge-implementation');
@@ -24,7 +24,7 @@ for (const theme of ['light', 'dark'] as const) {
         await page.setViewportSize({ width: 1440, height: 1024 });
         await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
         await page.goto('./'); await ready(page);
-        await page.getByLabel('Color theme').selectOption(theme);
+        await setTheme(page, theme);
         await applyPreset(page, 'Circle with One Hidden Layer');
         await learning(page); await steps(page, 40);
         const receipts: object[] = [];
@@ -60,36 +60,33 @@ for (const theme of ['light', 'dark'] as const) {
             receipts.push({ id, name: names[id - 1], theme, url: page.url(), step: await transport(page).getAttribute('data-model-step'), viewport: page.viewportSize(), dimensions, fullPage });
             await writeFile(resolve(output, `capture-receipts-${theme}.json`), JSON.stringify(receipts, null, 2));
         }
-        await workspace(page, 'Network'); await capture(1);
-        await workspace(page, 'Setup'); await capture(2);
-        const setup = page.getByRole('navigation', { name: 'Setup sections' });
-        await setup.getByRole('button', { name: 'Inputs & layers', exact: true }).click(); await capture(3);
-        await setup.getByRole('button', { name: 'Training', exact: true }).click(); await capture(4);
-        await workspace(page, 'Network');
+        await play(page); await capture(1);
+        await lab(page, 'Setup'); await capture(2);
+        const part = (name: string) => page.locator(`#setup-${name}`).evaluate((element) => element.scrollIntoView({ block: 'start' }));
+        await part('network'); await capture(3); await part('training'); await capture(4);
+        await play(page);
         await page.getByRole('group', { name: 'Select a neuron', exact: true }).getByRole('button', { name: 'Hidden 1, Neuron 1', exact: true }).click();
         await expect(page.getByRole('region', { name: 'Selected neuron details' })).toBeVisible(); await capture(5);
         await learning(page); await capture(6);
-        await page.getByRole('tab', { name: 'Prediction', exact: true }).click();
-        await page.getByRole('button', { name: 'Errors', exact: true }).click();
-        await page.getByRole('tab', { name: 'Errors & confusion', exact: true }).click(); await steps(page, 1); await capture(7);
-        await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+        await page.getByRole('button', { name: 'Errors', exact: true }).click(); await steps(page, 1); await capture(7);
+        await lab(page, 'Saved');
         await page.getByRole('button', { name: 'Save current run', exact: true }).click();
         await expect(page.locator('.saved-runs').getByRole('article')).toHaveCount(1);
         await learning(page); await steps(page, 10);
-        await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+        await lab(page, 'Saved');
         await page.getByRole('button', { name: 'Save current run', exact: true }).click();
         await expect(page.locator('.saved-runs').getByRole('article')).toHaveCount(2); await capture(8);
         const choices = page.getByRole('checkbox', { name: /^Compare / });
         await choices.nth(0).check(); await choices.nth(1).check();
         await page.getByRole('button', { name: 'Compare selected', exact: true }).click(); await capture(9);
         await page.getByRole('button', { name: '← Saved runs', exact: true }).click();
-        await page.getByRole('button', { name: 'Lessons', exact: true }).click();
+        await menu(page, 'Lessons');
         await page.locator('.lesson-list').getByRole('button', { name: /Circle With One Hidden Layer/ }).click(); await capture(10);
         await page.getByRole('button', { name: 'Start lesson and reset', exact: true }).click(); await ready(page);
         await page.getByRole('button', { name: 'Next lesson step', exact: true }).click();
-        await workspace(page, 'Network'); await capture(11);
+        await play(page); await capture(11);
         await page.getByRole('button', { name: 'Exit lesson', exact: true }).click();
-        await workspace(page, 'Inspect'); await steps(page, 2);
+        await lab(page, 'Under the hood'); await steps(page, 2);
         await page.getByRole('button', { name: 'Trace prediction', exact: true }).click();
         await expect(page.locator('.inspection__trace-result')).toBeVisible(); await capture(12);
         await page.getByRole('tab', { name: 'Gradients', exact: true }).click();
@@ -97,10 +94,9 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(page.getByRole('region', { name: 'Slow-motion backprop preview' })).toContainText('Preview from step 2');
         await page.getByRole('button', { name: 'Probe loss surface', exact: true }).click();
         await expect(page.getByRole('region', { name: 'Loss landscape probe', exact: true }).getByRole('img')).toBeVisible(); await capture(13);
-        await utility(page, 'Export / import'); await page.getByRole('tab', { name: 'Code', exact: true }).click(); await expect(page.locator('.code-export__code')).toBeVisible(); await capture(14);
-        await page.getByRole('button', { name: 'Close Export / import', exact: true }).click();
-        await applyPreset(page, 'Three-Class Softmax Lab'); await steps(page, 15); await workspace(page, 'Network'); await capture(15);
-        await applyPreset(page, 'Regression with No Hidden Layer'); await steps(page, 15); await workspace(page, 'Network'); await capture(16);
+        await lab(page, 'Code'); await expect(page.locator('.code-export__code')).toBeVisible(); await capture(14);
+        await applyPreset(page, 'Three-Class Softmax Lab'); await steps(page, 15); await play(page); await capture(15);
+        await applyPreset(page, 'Regression with No Hidden Layer'); await steps(page, 15); await play(page); await capture(16);
         await page.evaluate(() => {
             const original = Storage.prototype.setItem;
             Storage.prototype.setItem = function (key: string, value: string) {
@@ -108,17 +104,14 @@ for (const theme of ['light', 'dark'] as const) {
                 return original.call(this, key, value);
             };
         });
-        await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+        await lab(page, 'Saved');
         await page.getByRole('button', { name: 'Save current run', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Retry saving', exact: true })).toBeEnabled(); await capture(17);
-        await workspace(page, 'Network'); await utility(page, 'Session checkpoints');
+        await play(page); await lab(page, 'Saved');
         await expect(page.getByLabel('Checkpoint timeline')).toBeVisible(); await capture(18);
-        await page.getByRole('button', { name: 'Close Session checkpoints', exact: true }).click();
-        await applyPreset(page, 'Circle with One Hidden Layer'); await steps(page, 15); await workspace(page, 'Results');
-        await page.getByRole('tab', { name: 'Prediction', exact: true }).click();
+        await applyPreset(page, 'Circle with One Hidden Layer'); await steps(page, 15); await lab(page, 'Numbers');
         await page.setViewportSize({ width: 390, height: 844 }); await capture(19, true);
-        await page.setViewportSize({ width: 360, height: 844 }); await workspace(page, 'Setup');
-        await setup.getByRole('button', { name: 'Inputs & layers', exact: true }).click(); await capture(20, true);
+        await page.setViewportSize({ width: 360, height: 844 }); await lab(page, 'Setup'); await capture(20, true);
     });
 }
 

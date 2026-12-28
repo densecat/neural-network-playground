@@ -80,7 +80,7 @@ export function PlayBar({ training }: { training: TrainingHook }) {
         <Curve />
         <div className="play-progress">
             <p><strong>{model?.step.toLocaleString() ?? 0}</strong> tries</p>
-            <p role="status">{unavailableReason ?? (running ? 'Learning' : branchFinished ? 'Branch finished. Open Lab, then Saved, to run another.' : lifecycle.statusText ?? 'Ready')}</p>
+            <p role="status">{unavailableReason ?? (running ? 'Learning' : branchFinished ? 'Branch finished' : lifecycle.statusText ?? 'Ready')}</p>
         </div>
     </section>;
 }

@@ -243,7 +243,7 @@ export const ConfigPanel = memo(function ConfigPanel(_props: ConfigPanelProps) {
                 const message = formatIssues(result.issues);
                 // Configuration locks outlive the dialog. Release the owned
                 // transaction even when its presentation has been unmounted.
-                useTrainingStore.getState().failConfigChange(`${message.slice(0, 1600)}. Reopen Export / import and select the setup file to retry.`);
+                useTrainingStore.getState().failConfigChange(`${message.slice(0, 1600)}. Open Lab, then Code, and select the setup file to retry.`);
                 if (!mounted.current || selection.current !== token) return;
                 setStage({ ...stage, baseRequestId: requestId });
                 reportError(`${message}. The staged file is preserved; retry Apply or select another file.`);
@@ -264,7 +264,7 @@ export const ConfigPanel = memo(function ConfigPanel(_props: ConfigPanelProps) {
         } catch (cause) {
             if (ownsTransaction()) {
                 const message = errorMessage(cause, 'Setup could not be prepared');
-                useTrainingStore.getState().failConfigChange(`${message.slice(0, 1600)}. Reopen Export / import and select the setup file to retry.`);
+                useTrainingStore.getState().failConfigChange(`${message.slice(0, 1600)}. Open Lab, then Code, and select the setup file to retry.`);
                 if (!mounted.current || selection.current !== token) return;
                 setStage({ ...stage, baseRequestId: requestId }); reportError(`${message}. Retry Apply or select the file again.`);
             }

@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { identity, ready, transport, workspace } from './atelier-helpers';
+import { identity, lab, play, ready, setTheme, transport } from './atelier-helpers';
 
 async function horizontalOverflow(page: Page) {
     return page.evaluate(() => {
@@ -20,13 +20,13 @@ async function expectControlContained(control: Locator, container: Locator, labe
 
 async function expectReadableTransport(page: Page) {
     const geometry = await transport(page).evaluate((element) => {
-        const targets = [...element.querySelectorAll('.atelier-transport-position > div'), element.querySelector('.atelier-transport-status')!];
+        const targets = [...element.querySelectorAll('.play-progress p, .play-score dt, .play-score dd, .play-curve figcaption')];
         const text = targets.map((target) => {
             const range = document.createRange();
             range.selectNodeContents(target);
             return { label: target.textContent, rects: [...range.getClientRects()].map((rect) => rect.toJSON()) };
         });
-        const status = targets[2];
+        const status = element.querySelector('.play-progress [role=status]')!;
         return { text, statusOverflow: { x: status.scrollWidth - status.clientWidth, y: status.scrollHeight - status.clientHeight } };
     });
     for (let i = 0; i < geometry.text.length; i++) for (let j = i + 1; j < geometry.text.length; j++) {
@@ -50,12 +50,12 @@ for (const theme of ['light', 'dark'] as const) {
     test(`phone training metrics stay readable with long values in ${theme}`, async ({ page }, info) => {
         await page.setViewportSize({ width: 320, height: 844 });
         await page.goto('./'); await ready(page);
-        await page.getByLabel('Color theme').selectOption(theme);
-        await workspace(page, 'Results');
+        await setTheme(page, theme);
+        await lab(page, 'Numbers');
         await page.getByLabel('Steps per frame').selectOption('50');
         await page.getByRole('button', { name: 'Play training', exact: true }).click();
         await expect.poll(async () => Number(await transport(page).getAttribute('data-model-step'))).toBeGreaterThanOrEqual(1500);
-        await expect.poll(async () => Number(await page.locator('.atelier-transport-position > div').nth(1).locator('strong').textContent())).toBeGreaterThanOrEqual(100);
+        await expect.poll(async () => Number(await page.locator('.atelier-metrics > div').nth(1).locator('dd').evaluate((node) => node.firstChild!.textContent))).toBeGreaterThanOrEqual(100);
         for (const width of [320, 360, 390]) {
             await page.setViewportSize({ width, height: 844 });
             await expect(transport(page)).toHaveAttribute('data-status', 'running');
@@ -72,8 +72,9 @@ for (const theme of ['light', 'dark'] as const) {
         const paused = await identity(page);
         for (const width of [320, 360, 390]) {
             await page.setViewportSize({ width, height: 844 });
-            for (const view of ['Results', 'Setup'] as const) {
-                await workspace(page, view);
+            for (const view of ['Numbers', 'Setup', 'Play'] as const) {
+                if (view === 'Play') await play(page);
+                else await lab(page, view);
                 await expectReadableTransport(page);
                 expect(await identity(page)).toEqual(paused);
             }
@@ -93,38 +94,31 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 900
         const initial = await identity(page);
         const boundary = page.locator('[data-decision-boundary-canvas]');
         const graph = page.getByRole('img', { name: 'Neural network graph', exact: true });
-        for (const view of ['Setup', 'Results', 'Inspect', 'Network'] as const) {
-            await workspace(page, view);
+        const besideLab = viewport.width >= 1200 ? 1 : 0;
+        for (const section of ['Setup', 'Numbers', 'Under the hood', 'Saved', 'Code'] as const) {
+            await lab(page, section);
             expect(await identity(page)).toEqual(initial);
-            if (view === 'Setup' || view === 'Inspect') { await expect(boundary).toHaveCount(0); await expect(graph).toHaveCount(0); }
+            await expect(graph).toHaveCount(besideLab);
+            // Numbers shows the picture itself where Play is out of sight, never twice.
+            await expect(boundary).toHaveCount(section === 'Numbers' ? 1 : besideLab);
         }
-        if (viewport.width < 760) {
-            const regions = page.getByRole('tablist', { name: 'Network regions' });
-            await regions.getByRole('tab', { name: 'Prediction', exact: true }).click();
-            await expect(boundary).toHaveCount(1);
-            await expect(graph).toHaveCount(0);
-            await regions.getByRole('tab', { name: 'Network', exact: true }).click();
-            await expect(boundary).toHaveCount(0);
-        } else await expect(boundary).toHaveCount(1);
+        await play(page);
+        await expect(boundary).toHaveCount(1);
         await expect(graph).toBeVisible();
-        const graphGeometry = await page.locator('.network-graph-frame').evaluate((frame) => {
-            const plot = frame.querySelector('.network-graph-container')!.getBoundingClientRect();
-            const legend = frame.querySelector('.network-graph-legend')!.getBoundingClientRect();
+        const graphGeometry = await page.locator('.network-graph-container').evaluate((frame) => {
             const labels = [...frame.querySelectorAll('.network-graph-layer-labels > span')];
             const surface = frame.querySelector('.network-graph-plot')!.getBoundingClientRect();
             return {
-                plot: plot.toJSON(), legend: legend.toJSON(),
                 labelText: labels.map((label) => label.textContent),
                 labelBottom: Math.max(...labels.map((label) => label.getBoundingClientRect().bottom)),
                 surfaceTop: surface.top,
             };
         });
-        expect(graphGeometry.labelText).toEqual(['Input', 'Hidden 1', 'Hidden 2', 'Output']);
+        expect(graphGeometry.labelText).toEqual(['Inputs', '4 neurons', '4 neurons', 'Output']);
         expect(graphGeometry.labelBottom).toBeLessThanOrEqual(graphGeometry.surfaceTop + 1);
-        expect(graphGeometry.legend.top, 'Legend stays outside the interactive graph').toBeGreaterThanOrEqual(graphGeometry.plot.bottom - 1);
         await page.evaluate(async () => { await document.fonts.ready; });
         await page.getByRole('combobox', { name: 'Steps per frame' }).selectOption('50');
-        const regions = page.locator('.atelier-network, .atelier-metrics, .atelier-transport');
+        const regions = page.locator('.atelier-heading, .atelier-network > section, .network-graph-plot, .decision-boundary, .play-bar');
         const bounds = () => regions.evaluateAll((nodes) => nodes.map((node) => ({ name: node.className, rect: { ...node.getBoundingClientRect().toJSON(), y: node.getBoundingClientRect().y + window.scrollY } })));
         await page.getByRole('button', { name: 'Play training', exact: true }).scrollIntoViewIfNeeded();
         const before = await bounds();

@@ -233,7 +233,8 @@ describe('NetworkGraphCanvas', () => {
         const negative = edges(() => setEdgeFilter('negative'));
         const all = edges(() => setEdgeFilter('all'));
         vi.unstubAllGlobals();
-        expect([strong, negative, all]).toEqual([2, 3, 6]);
+        // Neuron outlines are curves too, and the same in every case.
+        expect([negative - strong, all - strong]).toEqual([1, 4]);
     });
 
     it('keeps architecture edit controls out of the topology stage', () => {

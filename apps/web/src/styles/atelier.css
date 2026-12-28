@@ -49,7 +49,8 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier-heading {display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;min-width:0;margin-bottom:8px}
 .atelier-heading h1 {font-size:32px;line-height:1.2;font-weight:550;letter-spacing:-1px;margin:0}
 .atelier-heading p {color:var(--text-secondary);margin:0}
-.atelier-learning-status {white-space:nowrap;min-height:24px}
+/* A fixed place, so a longer or shorter line never moves anything. */
+.atelier-learning-status {flex:1 0 280px;min-height:24px}
 .atelier-tabs {display:flex;gap:32px;overflow-x:auto;border-bottom:1px solid var(--border-color);margin:0 0 8px}
 .atelier-tabs button {position:relative;white-space:nowrap;border:0!important;border-radius:0!important;padding:12px 0!important;color:var(--text-secondary)!important;flex-shrink:0}
 .atelier-tabs button[aria-selected=true] {color:var(--text-primary)!important}
@@ -155,6 +156,6 @@ button:disabled {cursor:not-allowed;opacity:.48}
   .network-graph-plot > canvas, .network-graph-plot > svg {forced-color-adjust:none;background:var(--bg-primary);color:var(--text-secondary)}
 }
 .atelier-header nav button[aria-expanded=true] {color:var(--text-primary)}
-.atelier-menu-items [aria-checked=true]::after {content:"✓";float:right}
+.atelier-menu-items [aria-checked=true]::after {content:"✓";content:"✓" / "";float:right}
 .atelier-menu-items>[role=group] {border-top:1px solid var(--border-color);margin-top:8px;padding-top:8px}
 .atelier .atelier-header nav button {border:0;padding:8px 0}

@@ -60,9 +60,13 @@
    on-screen keyboard, which the height media query cannot see. */
 @media (min-height:601px) {
     @container atelier (min-width:760px) {
-        .atelier:not([data-short-viewport]) .atelier-setup .atelier-setup-footer {position:sticky;bottom:0;z-index:5}
+        /* Above the play bar while the page scrolls; at the bottom of the Lab where that scrolls on its own. */
+        .atelier:not([data-short-viewport]) .atelier-setup .atelier-setup-footer {position:sticky;bottom:77px;z-index:5}
         /* Scrolling a focused control into view must clear the bar. */
         .atelier:not([data-short-viewport]) .atelier-setup>:not(footer) :is(input,select,button,summary,h2,[tabindex]) {scroll-margin-bottom:96px}
+    }
+    @container atelier (min-width:1200px) {
+        .atelier:not([data-short-viewport],:has([data-guided])) .atelier-setup .atelier-setup-footer {bottom:0}
     }
     /* The bar wraps onto two rows here and is taller. */
     @container atelier (min-width:760px) and (max-width:899px) {

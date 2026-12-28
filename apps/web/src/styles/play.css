@@ -11,6 +11,8 @@
 .play-bar-buttons {display:flex;align-items:center;gap:8px}
 .atelier .play-bar .play-button {display:grid;place-items:center;width:56px;height:56px;padding:0;border-radius:50%}
 .play-bar select {min-height:44px;padding:8px;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:3px}
+/* Focus and scrolling to a part must clear the sticky bar. */
+@media (min-height:601px) {html {scroll-padding-bottom:96px}}
 /* Every value has a fixed width, so training never moves a neighbour. */
 .play-score {display:flex;flex-direction:column-reverse;margin:0;width:200px}
 .play-score dd {margin:0;font-size:32px;line-height:36px;font-weight:650;letter-spacing:-1px;font-variant-numeric:tabular-nums}
@@ -36,7 +38,7 @@
 .play-title {display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px}
 .play-title .atelier-class-legend {margin:0;line-height:24px}
 .atelier-network[data-layout="compact"] {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px}
-.atelier-network[data-layout="compact"] .decision-boundary {max-width:min(100%,clamp(200px,28vh,320px));margin:0 auto}
+.atelier-network[data-layout="compact"] .decision-boundary {max-width:min(100%,clamp(200px,25.5vh,320px));margin:0 auto}
 .atelier-neuron-detail {max-width:100%;scroll-margin-bottom:120px}
 .atelier-network[data-layout="wide"] .atelier-neuron-detail {height:0;min-height:100%;overflow:auto}
 .atelier-neuron-detail .precision-selection-details {display:grid;gap:12px;font-size:14px}
@@ -46,7 +48,7 @@
 .atelier-neuron-detail dl>div,.atelier-neuron-detail li {display:flex;justify-content:space-between;gap:12px}
 .atelier-neuron-detail ul {list-style:none;margin:0;padding:0}
 
-.lab {border:1px solid var(--border-color);border-radius:4px;min-width:0;background:var(--bg-primary)}
+.lab {position:relative;border:1px solid var(--border-color);border-radius:4px;min-width:0;background:var(--bg-primary)}
 .lab-head {position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:8px;padding:0 8px 0 20px;background:var(--bg-primary);border-bottom:1px solid var(--border-color)}
 .lab-head .atelier-tabs {flex:1;min-width:0;gap:20px;margin:0;border:0}
 .lab-head .atelier-tabs button {font-size:14px;min-height:52px}
@@ -71,8 +73,14 @@
   .play-title {width:max-content;max-width:100%;margin:0 auto}
   .play-title h2 {margin-bottom:4px}
   .play-bar {grid-template-columns:auto minmax(0,1fr);gap:4px 16px;padding:8px 16px max(8px,env(safe-area-inset-bottom))}
-  .play-bar-buttons {grid-column:1/-1}
-  .play-progress {position:absolute;right:16px;top:14px;width:120px;font-size:12px}
+  .play-bar-buttons {gap:4px}
+  .play-bar select {width:62px}
+  /* Buttons and progress share the first row; the score and the curve share the second. */
+  .play-bar {grid-template-columns:repeat(4,auto) minmax(0,1fr)}
+  .play-bar-buttons {grid-column:1/5;grid-row:1}
+  .play-progress {grid-column:5;grid-row:1;font-size:12px}
+  .play-score {grid-column:1/4;grid-row:2}
+  .play-curve {grid-column:4/-1;grid-row:2}
   .play-progress p[role=status] {line-height:16px;max-height:32px;overflow:hidden}
   .play-score {width:176px}
   .play-score dd {font-size:26px;line-height:30px}
@@ -81,5 +89,8 @@
   .lab {border:0}
   .lab-head {padding:0}.lab-head .atelier-tabs {gap:4px}.lab-head .atelier-tabs button {font-size:13px}
   .lab-section {padding:16px 0}
+}
+@container atelier (max-width:359px) {
+  .play-progress {grid-column:1/-1;grid-row:3;display:flex;justify-content:space-between}
 }
 @container atelier (min-width:760px) and (max-width:899px) {.play-bar {gap:8px 16px;padding-inline:24px;grid-template-columns:auto auto minmax(60px,1fr) 130px}}

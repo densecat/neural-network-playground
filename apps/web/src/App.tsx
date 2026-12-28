@@ -165,7 +165,7 @@ function AtelierShell() {
             <PlayWorkspace layout={layout} overlay={overlay} selection={selection} />
         </ErrorBoundary>}
         <Lab section={lab} prediction={<LivePrediction overlay={overlay} picture={labAlone} details />} draft={draft} training={training} saveController={saveController}
-            regression={regression} onSection={openLab} onClose={closeLab} onTryVariation={tryVariation} />
+            regression={regression} onSection={openLab} onClose={() => leaveSetup(() => { useLayoutStore.getState().closeLab(); document.querySelector<HTMLElement>('[aria-controls="lab"]')?.focus(); })} onTryVariation={tryVariation} />
     </div>;
     const lessonHost = (lessonsVisited || !onPlayground) && <div key="lesson" ref={lessonHostRef} className={lessonAbove ? 'atelier-lesson-host atelier-lesson-host--above' : 'atelier-lesson-host'} hidden={onPlayground && !activeLessonId}><OptionalView title="Lessons unavailable"><GuidedLessonPanel onNavigate={requestGuardedNavigation} onReset={stableReset} onHighlightChange={setLessonHighlight} /></OptionalView></div>;
     return <div className="atelier" data-destination={destination} data-lab={lab ?? undefined} data-short-viewport={viewport.short || undefined} ref={backgroundRef} data-lesson-highlight={lessonHighlight ?? undefined}>
