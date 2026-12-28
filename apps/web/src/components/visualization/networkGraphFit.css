@@ -1,0 +1,44 @@
+/* The graph grows with its largest layer. `--graph-plot-min` comes from the
+   topology, so nothing here moves while a model trains. */
+.atelier .atelier-network[data-layout] .atelier-network-graph { height: auto; }
+
+/* Today's per-layout heights become floors. */
+.atelier .atelier-network[data-layout] .network-graph-frame {
+    grid-template-rows: auto auto minmax(auto, 1fr) auto;
+    height: auto;
+}
+.atelier .atelier-network[data-layout="wide"] .network-graph-frame { min-height: 560px; }
+.atelier .atelier-network[data-layout="stacked"] .network-graph-frame { min-height: 520px; }
+.atelier .atelier-network[data-layout="compact"] .network-graph-frame { min-height: 540px; }
+
+/* A fixed summary height, so the health hint that can appear during training
+   does not push the legend down. Dataset hints and lesson notes are known
+   before training, so they may take more room. */
+.atelier .atelier-network .network-graph-summary { height: 64px; }
+.atelier .atelier-network .network-graph-summary:has(.network-graph-summary__hint:not(.network-graph-summary__hint--stats), [role="note"]) { height: 88px; }
+
+/* 28px is the layer label row above the plot. */
+.atelier .atelier-network .network-graph-container {
+    height: auto;
+    min-height: calc(var(--graph-plot-min, 220px) + 28px);
+}
+
+/* The drawing fills the plot without contributing to its size. */
+.network-graph-frame .network-graph-plot > :is(canvas, svg) { position: absolute; inset: 0; }
+
+.network-graph-frame .network-graph-plot[data-touch-scroll="vertical"] :is(canvas, svg, .network-node-target) { touch-action: pan-y !important; }
+.network-graph-frame .network-graph-plot[data-touch-scroll="none"] :is(canvas, svg, .network-node-target) { touch-action: none !important; }
+
+.network-graph-more {
+    position: absolute;
+    right: 4px;
+    bottom: 1px;
+    padding: 0 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 16px;
+    pointer-events: none;
+}
