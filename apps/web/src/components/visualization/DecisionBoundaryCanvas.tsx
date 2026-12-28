@@ -144,14 +144,14 @@ function drawMisclassificationOverlay(
     canvasW: number,
     canvasH: number,
     isTest: boolean,
-    multiclass = false,
+    multiclass: boolean,
+    background: readonly number[],
 ): void {
     const radius = (isTest ? TEST_RADIUS : TRAIN_RADIUS) + 4;
     ctx.save();
-    ctx.strokeStyle = '#ffffff';
+    // The field fades to the theme background, so the mark takes the opposite tone.
+    ctx.strokeStyle = background[0] > 127 ? '#171a1b' : '#ffffff';
     ctx.lineWidth = isTest ? 1.5 : 2;
-    ctx.shadowColor = 'rgba(255, 255, 255, 0.45)';
-    ctx.shadowBlur = 8;
 
     for (const p of points) {
         if (!multiclass && p.label !== 0 && p.label !== 1) continue;
@@ -162,10 +162,6 @@ function drawMisclassificationOverlay(
         const py = (1 - (p.y + 1) / 2) * canvasH;
         ctx.beginPath();
         ctx.arc(px, py, radius, 0, Math.PI * 2);
-        ctx.moveTo(px - radius * 0.65, py - radius * 0.65);
-        ctx.lineTo(px + radius * 0.65, py + radius * 0.65);
-        ctx.moveTo(px + radius * 0.65, py - radius * 0.65);
-        ctx.lineTo(px - radius * 0.65, py + radius * 0.65);
         ctx.stroke();
     }
 
@@ -338,10 +334,6 @@ export const DecisionBoundaryCanvas = memo(function DecisionBoundaryCanvas({ mod
                 tempCanvasRef.current!,
                 imageDataRef.current!, background, model.overlayMode === 'uncertainty', model.discretize ?? false,
             );
-            if (model.overlayMode === 'misclassification') {
-                drawMisclassificationOverlay(ctx,model.trainPoints,model.classGrid,model.layout.gridSize,logicalW,logicalH,false,true);
-                drawMisclassificationOverlay(ctx,model.visibleTestPoints,model.classGrid,model.layout.gridSize,logicalW,logicalH,true,true);
-            }
         }
 
         if (model.kind === 'scalar' && model.grid && model.gridSize > 0) {
@@ -376,13 +368,16 @@ export const DecisionBoundaryCanvas = memo(function DecisionBoundaryCanvas({ mod
                     overlayImageDataRef.current,
                 );
             }
+        }
 
-            if (model.overlayMode === 'misclassification') {
-                drawMisclassificationOverlay(ctx, model.trainPoints, model.grid, model.gridSize, logicalW, logicalH, false);
-                if (model.misclassificationTestPoints.length > 0) {
-                    drawMisclassificationOverlay(ctx, model.misclassificationTestPoints, model.grid, model.gridSize, logicalW, logicalH, true);
-                }
-            }
+        // Rings go under the points, so each point keeps its class colour.
+        if (model.kind === 'multiclass' && model.overlayMode === 'misclassification') {
+            drawMisclassificationOverlay(ctx, model.trainPoints, model.classGrid, model.layout.gridSize, logicalW, logicalH, false, true, background);
+            drawMisclassificationOverlay(ctx, model.visibleTestPoints, model.classGrid, model.layout.gridSize, logicalW, logicalH, true, true, background);
+        }
+        if (model.kind === 'scalar' && model.overlayMode === 'misclassification' && model.grid && model.gridSize > 0) {
+            drawMisclassificationOverlay(ctx, model.trainPoints, model.grid, model.gridSize, logicalW, logicalH, false, false, background);
+            drawMisclassificationOverlay(ctx, model.misclassificationTestPoints, model.grid, model.gridSize, logicalW, logicalH, true, false, background);
         }
 
         // Draw data points on top

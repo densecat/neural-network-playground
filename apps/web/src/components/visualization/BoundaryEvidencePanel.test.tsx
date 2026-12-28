@@ -65,12 +65,12 @@ describe.each([
         it('explains error marks once, for the population on the map', async () => {
             render(<Harness />);
             fireEvent.click(screen.getByRole('button', { name: 'Errors' }));
-            const map = screen.getByText(/^Map: crossed circles mark training points whose predicted class does not match the label\./);
+            const map = screen.getByText(/^Map: rings mark training points whose predicted class does not match the label\./);
             expect(map).toHaveTextContent(hint);
             expect(screen.getAllByText(/training points/)).toHaveLength(1);
 
             fireEvent.click(screen.getByLabelText('Show test data'));
-            await waitFor(() => expect(screen.getByText('Map: crossed circles mark training and test points whose predicted class does not match the label.')).toBeInTheDocument());
+            await waitFor(() => expect(screen.getByText('Map: rings mark training and test points whose predicted class does not match the label.')).toBeInTheDocument());
         });
     }
 });

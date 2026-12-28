@@ -15,7 +15,7 @@ export const BoundaryEvidencePanel = memo(function BoundaryEvidencePanel({ contr
     const hiddenTestHint = mapShowsTest ? '' : ' Test points are hidden; turn on Show test data to include them.';
     // In Errors mode one sentence names the population and explains the marks.
     const population = overlayMode === 'misclassification'
-        ? `Map: crossed circles mark ${mapShowsTest ? 'training and test' : 'training'} points whose predicted class does not match the label.`
+        ? `Map: rings mark ${mapShowsTest ? 'training and test' : 'training'} points whose predicted class does not match the label.`
         : `Map: ${mapShowsTest ? 'training and test' : 'training'} points.`;
     return <section aria-label="Prediction controls">
         <div className="precision-boundary-details">
