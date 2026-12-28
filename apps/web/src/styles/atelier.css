@@ -169,7 +169,7 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier :is(.network-graph-mode-toggle,.network-graph-legend__filters,.chart-tabs,.decision-overlay-controls,.atelier-sample-presets) button[aria-pressed="false"]:not(:disabled):hover {background:var(--bg-secondary);color:var(--text-primary)}
 .atelier :is(.network-graph-mode-toggle,.network-graph-legend__filters,.chart-tabs,.decision-overlay-controls,.atelier-sample-presets) button[aria-pressed="true"] {background:var(--bg-secondary);color:var(--text-primary);border-color:var(--text-secondary);box-shadow:inset 0 -3px 0 var(--color-primary)}
 @media (forced-colors:active) {
-  .atelier :is(.network-graph-mode-toggle,.network-graph-legend__filters,.chart-tabs,.decision-overlay-controls,.atelier-sample-presets) button[aria-pressed="true"] {forced-color-adjust:none;background:Highlight;color:HighlightText;box-shadow:none}
+  .atelier :is(.network-graph-mode-toggle,.network-graph-legend__filters,.chart-tabs,.decision-overlay-controls,.atelier-sample-presets) button[aria-pressed="true"] {forced-color-adjust:none;background:CanvasText;color:Canvas;box-shadow:none}
   .atelier :is(.network-graph-mode-toggle,.network-graph-legend__filters,.chart-tabs,.decision-overlay-controls,.atelier-sample-presets) button[aria-pressed="true"]:focus-visible {outline-color:Highlight}
 }
 
@@ -211,14 +211,15 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier-transport-position>div {display:flex;align-items:center;gap:4px}
 .atelier-transport-position strong {display:inline-block;min-width:6ch;font-variant-numeric:tabular-nums}
 /* Every value has a fixed width, so training never moves a neighbour. */
-.atelier-readout {display:flex;align-items:center;gap:16px;margin:0;font-variant-numeric:tabular-nums;white-space:nowrap}
+.atelier-readout {display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;margin:0;font-variant-numeric:tabular-nums;white-space:nowrap}
 .atelier-readout>div {display:flex;align-items:baseline;gap:6px}
 .atelier-readout dt {color:var(--text-secondary)}
 .atelier-readout dd {margin:0;width:7.5ch;font-family:var(--font-mono);font-weight:700}
 .atelier-readout>div:nth-child(2):not(.atelier-readout-step) dd {width:6.5ch}
 .atelier-readout .atelier-readout-step dd {width:17ch;font-family:var(--font-sans);font-weight:400;font-size:12px;color:var(--text-secondary)}
 /* Below 1360px the figures do not fit beside the buttons, so they take their own row. */
-@container atelier (min-width:760px) and (max-width:1359px) {.atelier-transport-position {width:100%;margin-left:0;align-items:center}.atelier-transport-position>button {margin-left:auto}}
+/* Wrapping also covers WebKit, whose container queries ignore document zoom. */
+@container atelier (min-width:760px) and (max-width:1359px) {.atelier-transport-position {flex-wrap:wrap;width:100%;margin-left:0;align-items:center}.atelier-transport-position>button {margin-left:auto}}
 @container atelier (min-width:760px) and (max-width:899px) {.atelier-transport-position {flex-wrap:wrap;row-gap:0}.atelier-readout {order:1;flex-basis:100%;min-height:24px}}
 @container atelier (max-width:759px) {
  .atelier-transport {display:grid;grid-template-columns:44px 52px 44px minmax(60px,1fr) 44px;gap:6px}
@@ -233,15 +234,13 @@ button:disabled {cursor:not-allowed;opacity:.48}
  .atelier-transport-position strong {min-width:0;overflow-wrap:anywhere}
  .atelier-transport-position button {grid-column:5;grid-row:1;width:44px}
  .atelier-transport-position button span {display:none}
- .atelier-readout {grid-column:1/-1;grid-row:3;flex-wrap:wrap;align-content:center;gap:0 8px;min-height:20px;font-size:12px;line-height:20px}
- .atelier-readout>div {gap:4px}
+ .atelier-readout {grid-column:1/-1;grid-row:3;flex-wrap:wrap;align-content:center;gap:0 8px;min-height:40px;font-size:12px;line-height:20px}
+ .atelier-readout>div {gap:4px;height:20px}
+ .atelier-readout-step {flex-basis:100%}
  .atelier-readout dd,.atelier-readout>div:nth-child(2):not(.atelier-readout-step) dd {width:6ch}
  .atelier-readout .atelier-readout-step dd {width:14ch}
  .atelier-transport-status {grid-column:1/-1;grid-row:4;font-size:12px;line-height:18px;height:36px;margin:0}
 }
-
-/* The narrowest phones always keep a second line for the evaluation step. */
-@container atelier (max-width:389px) {.atelier-readout {min-height:40px}.atelier-readout-step {flex-basis:100%}}
 
 .atelier-concepts details {border-top:1px solid var(--border-color)}
 .atelier-concepts summary {padding:12px 0;min-height:44px;cursor:pointer}

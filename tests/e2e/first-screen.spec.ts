@@ -22,7 +22,8 @@ for (const theme of ['light', 'dark'] as const) {
             readout(page),
             page.locator('.atelier-data-plot'),
             page.locator('.network-graph-plot'),
-            page.locator('[data-decision-boundary-canvas]'),
+            // The frame, not its canvas: WebKit rounds the canvas 2px wider than the frame that clips it.
+            page.locator('.atelier-network-prediction .decision-boundary'),
             ...await page.locator('.network-graph-plot [data-neuron-key]').all(),
         ];
         expect(targets.length).toBeGreaterThan(15);

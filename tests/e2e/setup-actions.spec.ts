@@ -80,7 +80,9 @@ test('the fields keep the full width while the preview is unavailable', async ({
 
 /** Returns how far the sticky footer overlaps the focused control, or null once focus leaves Setup. */
 function focusedOverlap(page: Page) {
-    return page.evaluate(() => {
+    return page.evaluate(async () => {
+        // Measure what is painted: the editor corrects WebKit's scroll in the next frame.
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const active = document.activeElement as HTMLElement;
         const root = document.querySelector('.atelier-setup')!;
         if (!root.contains(active)) return null;
