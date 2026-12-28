@@ -26,3 +26,12 @@
 }
 
 .atelier-neuron-stepper{display:flex;align-items:end;gap:4px;margin-bottom:8px}.atelier-neuron-stepper .atelier-field{flex:1;min-width:0}.atelier-neuron-stepper button{flex-shrink:0}.atelier-neuron-stepper input{text-align:center}
+
+/* The extra ancestor keeps the footer paragraph above `.atelier .atelier-setup p`, whatever the sheet order. */
+.atelier .atelier-setup-footer {position:static;flex-shrink:0;background:var(--bg-primary);padding:12px 0 max(12px,env(safe-area-inset-bottom));margin-top:0}
+.atelier .atelier-setup .atelier-setup-footer p {margin:0}
+@container atelier (max-width:759px) {
+    .atelier .atelier-setup-footer {gap:8px}
+    .atelier-setup-footer button {flex:1}
+    .atelier-setup-footer p {font-size:12px!important}
+}

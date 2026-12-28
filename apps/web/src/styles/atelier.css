@@ -103,7 +103,7 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier-transport-row select {background:var(--bg-primary);border:1px solid var(--border-color);padding:8px;min-height:44px}
 .atelier-transport-position {display:flex;gap:24px;margin-left:auto;font-size:14px;font-variant-numeric:tabular-nums}
 .atelier-transport-position span {color:var(--text-secondary)}
-.atelier-transport-status {font-size:14px;color:var(--text-secondary);margin:8px 0 0;height:42px;overflow:auto;line-height:21px}
+.atelier-transport-status {font-size:14px;color:var(--text-secondary);margin:8px 0 0;min-height:21px;max-height:63px;overflow:auto;line-height:21px}
 .atelier-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--border-color);gap:24px;padding-top:24px;margin-top:24px}
 .atelier-metrics dt {font-size:14px;color:var(--text-secondary);margin-bottom:8px}
 .atelier-metrics dd {font-size:26px;line-height:1.2;font-family:var(--font-mono);font-variant-numeric:tabular-nums;margin:0}
@@ -160,6 +160,15 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier .decision-boundary {border-radius:2px}
 .atelier .decision-boundary__legend,.atelier .decision-boundary__overlay-badge,.atelier .decision-boundary__summary {background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--border-color);font-size:14px;backdrop-filter:none}
 
+/* Toggle groups. aria-pressed drives the look; the inset bar is the non-colour cue and takes no space. */
+.atelier :is(.network-graph-mode-toggle,.network-graph-legend__filters,.chart-tabs,.decision-overlay-controls,.atelier-sample-presets) button[aria-pressed="false"] {color:var(--text-secondary)}
+.atelier :is(.network-graph-mode-toggle,.network-graph-legend__filters,.chart-tabs,.decision-overlay-controls,.atelier-sample-presets) button[aria-pressed="false"]:not(:disabled):hover {background:var(--bg-secondary);color:var(--text-primary)}
+.atelier :is(.network-graph-mode-toggle,.network-graph-legend__filters,.chart-tabs,.decision-overlay-controls,.atelier-sample-presets) button[aria-pressed="true"] {background:var(--bg-secondary);color:var(--text-primary);border-color:var(--text-secondary);box-shadow:inset 0 -3px 0 var(--color-primary)}
+@media (forced-colors:active) {
+  .atelier :is(.network-graph-mode-toggle,.network-graph-legend__filters,.chart-tabs,.decision-overlay-controls,.atelier-sample-presets) button[aria-pressed="true"] {forced-color-adjust:none;background:Highlight;color:HighlightText;box-shadow:none}
+  .atelier :is(.network-graph-mode-toggle,.network-graph-legend__filters,.chart-tabs,.decision-overlay-controls,.atelier-sample-presets) button[aria-pressed="true"]:focus-visible {outline-color:Highlight}
+}
+
 .atelier .atelier-header .atelier-wordmark,.atelier .atelier-header nav button,.atelier .atelier-header .atelier-lessons-link {border:0;background:none;padding:8px 0}
 .atelier .atelier-header .atelier-lessons-link {display:flex;align-items:center;gap:8px}
 .atelier .atelier-header .atelier-wordmark {font-family:Inter,system-ui,sans-serif;letter-spacing:-1px}
@@ -173,9 +182,7 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier .atelier-datasets canvas {width:100%!important;height:auto!important;aspect-ratio:1}
 .atelier .atelier-selected-preview {aspect-ratio:1}
 .atelier .atelier-selected-preview canvas {height:100%!important;aspect-ratio:1}
-.atelier .atelier-setup-footer {position:static;flex-shrink:0;background:var(--bg-primary);padding:12px 0 max(12px,env(safe-area-inset-bottom));margin-top:0}
-.atelier .atelier-setup-footer p {margin:0}
-@container atelier (max-width:759px){.atelier .atelier-setup-footer {gap:8px}.atelier .atelier-setup .atelier-form-grid {grid-template-columns:1fr}.atelier .atelier-datasets {gap:8px}.atelier .atelier-datasets button {padding:8px;font-size:14px}}
+@container atelier (max-width:759px){.atelier .atelier-setup .atelier-form-grid {grid-template-columns:1fr}.atelier .atelier-datasets {gap:8px}.atelier .atelier-datasets button {padding:8px;font-size:14px}}
 
 .atelier .loss-chart {padding:24px 0;background:none;min-width:0}
 .atelier .loss-chart__legend {display:flex;flex-wrap:wrap;gap:16px 24px;margin:24px 0;font-size:14px}
@@ -220,7 +227,7 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier-concepts details>div {padding:8px 0}
 
 .atelier-invitation {padding:4px 12px;gap:8px;margin-bottom:16px}.atelier-invitation p {margin:0}.atelier-invitation button {font-size:14px}
-@container atelier (max-width:759px) {.atelier-invitation {gap:4px 12px}.atelier-invitation p {flex-basis:auto}.atelier-setup-footer button {flex:1}.atelier-setup-footer p {font-size:12px!important}}
+@container atelier (max-width:759px) {.atelier-invitation {gap:4px 12px}.atelier-invitation p {flex-basis:auto}}
 
 .atelier-results-errors { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-xl); align-items: start; }
 .atelier-error-map { min-width: 0; }
