@@ -1,5 +1,4 @@
 import type {
-    PreparedExperimentDocumentV2,
     RecipeFingerprint,
     ValidatedStandardExperimentRecipeV2,
 } from '@nn-playground/shared';
@@ -27,15 +26,6 @@ export interface RecipeDriftState {
     groupLabels: string[];
 }
 
-export interface RecipeSummary {
-    dataset: string;
-    architecture: string;
-    training: string;
-    lossAndBatch: string;
-    features: string;
-    featureCount: string;
-}
-
 export interface RecipeIdentityComparison {
     trainedRecipeFingerprint: RecipeFingerprint | null;
     currentRecipeFingerprint: RecipeFingerprint | null;
@@ -59,32 +49,6 @@ const FEATURE_LABELS: Record<FeatureId, string> = {
     cosX: 'cos(x)',
     cosY: 'cos(y)',
 };
-
-const DATASET_LABELS: Record<string, string> = {
-    circle: 'Circle',
-    xor: 'XOR',
-    gauss: 'Gaussian',
-    spiral: 'Spiral',
-    moons: 'Moons',
-    checkerboard: 'Checkerboard',
-    rings: 'Rings',
-    heart: 'Heart',
-    'three-class-clusters': 'Three-class clusters',
-    'reg-plane': 'Regression plane',
-    'reg-gauss': 'Regression gaussian',
-};
-
-const LOSS_LABELS: Record<ValidatedStandardExperimentRecipeV2['objective']['dataLoss']['kind'], string> = {
-    'binary-cross-entropy-with-logits': 'binary cross entropy',
-    'categorical-cross-entropy-with-logits': 'categorical cross entropy',
-    'mean-squared-error': 'mean squared error',
-    huber: 'Huber',
-};
-
-function titleCase(value: string): string {
-    if (!value) return value;
-    return `${value[0].toUpperCase()}${value.slice(1)}`;
-}
 
 function formatNumber(value: number): string {
     return Number.isInteger(value) ? String(value) : Number(value.toPrecision(5)).toString();
@@ -113,17 +77,6 @@ function outputSize(recipe: ValidatedStandardExperimentRecipeV2): number {
     return recipe.task.kind === 'multiclass-classification' ? 3 : 1;
 }
 
-function optimizerLabel(recipe: ValidatedStandardExperimentRecipeV2): string {
-    switch (recipe.training.optimizer.kind) {
-        case 'sgd':
-            return 'SGD';
-        case 'sgd-momentum':
-            return 'SGD + momentum';
-        case 'adam':
-            return 'Adam';
-    }
-}
-
 function addItem(
     items: RecipeDriftItem[],
     group: RecipeDriftGroup,
@@ -143,31 +96,6 @@ function addItem(
         snapshotValue: formattedSnapshot,
         currentValue: formattedCurrent,
     });
-}
-
-/** Local recipe selection is exact canonical recipe equality, never fragments. */
-export function isSameCanonicalRecipe(
-    left: PreparedExperimentDocumentV2 | null,
-    right: PreparedExperimentDocumentV2 | null,
-): boolean {
-    return left !== null
-        && right !== null
-        && left.identities.canonicalRecipeKey === right.identities.canonicalRecipeKey;
-}
-
-export function summarizeRecipe(recipe: ValidatedStandardExperimentRecipeV2): RecipeSummary {
-    const hidden = formatValue(recipe.model.hiddenLayers);
-    const datasetName = DATASET_LABELS[recipe.task.dataset] ?? recipe.task.dataset;
-    const loss = LOSS_LABELS[recipe.objective.dataLoss.kind];
-
-    return {
-        dataset: `${datasetName} ${taskLabel(recipe)}`,
-        architecture: `${recipe.inputs.featureIds.length} -> ${hidden} -> ${outputSize(recipe)}, ${recipe.model.hiddenActivation}`,
-        training: `${optimizerLabel(recipe)}, lr ${formatValue(recipe.training.learningRate)}`,
-        lossAndBatch: `${loss}, batch ${formatValue(recipe.training.batchSize)}`,
-        features: activeFeatureLabel(recipe.inputs.featureIds),
-        featureCount: `${recipe.inputs.featureIds.length} features`,
-    };
 }
 
 export function getRecipeDrift(
@@ -244,8 +172,4 @@ export function getRecipeDrift(
         remainingCount: Math.max(0, visibleIdentityItems.length - visibleLimit),
         groupLabels,
     };
-}
-
-export function getRecipeGroupLabel(group: RecipeDriftGroup): string {
-    return GROUP_LABELS[group] ?? titleCase(group);
 }

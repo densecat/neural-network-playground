@@ -1,5 +1,3 @@
-import type { AudienceMode } from '../productShell/audienceProfiles.ts';
-import { AUDIENCE_MODES } from '../productShell/audienceProfiles.ts';
 import type { EvidenceViewId, RecipeSectionId } from '../productShell/shellTypes.ts';
 
 export const CONCEPT_IDS = Object.freeze([
@@ -25,7 +23,6 @@ export interface ConceptEntry {
     readonly extendedExplanation?: string;
     readonly aliases: readonly string[];
     readonly related: readonly ConceptId[];
-    readonly profiles: readonly AudienceMode[];
     readonly difficulty: ConceptDifficulty;
     readonly examples?: readonly string[];
     readonly uiTarget?: ConceptUiTarget;
@@ -37,12 +34,9 @@ function freezeEntry(entry: ConceptEntry): ConceptEntry {
         ...entry,
         aliases: Object.freeze([...entry.aliases]),
         related: Object.freeze([...entry.related]),
-        profiles: Object.freeze([...entry.profiles]),
         examples: entry.examples ? Object.freeze([...entry.examples]) : undefined,
     });
 }
-
-const ALL_PROFILES = Object.freeze([...AUDIENCE_MODES]);
 
 export const CONCEPTS: readonly ConceptEntry[] = Object.freeze([
     freezeEntry({
@@ -54,7 +48,6 @@ export const CONCEPTS: readonly ConceptEntry[] = Object.freeze([
             'The playground reports data loss separately from regularization. Full-split train and test values are averaged at the same model step, while the batch trend is an exponential moving average of mini-batch data loss. Classification uses cross-entropy; regression uses mean squared error or Huber loss.',
         aliases: ['prediction loss', 'predictive loss', 'fit loss'],
         related: ['training-objective', 'decision-boundary'],
-        profiles: ALL_PROFILES,
         difficulty: 'beginner',
         examples: [
             'On the same test split with the same loss rule, data loss 0.30 is better than 0.60.',
@@ -70,7 +63,6 @@ export const CONCEPTS: readonly ConceptEntry[] = Object.freeze([
             'During an update, the objective is the mean mini-batch data loss plus one model-wide penalty. In full-split evidence, the shown training objective is train data loss plus the model penalty. Test data loss stays separate because it measures generalization.',
         aliases: ['total objective', 'regularized objective', 'objective function'],
         related: ['data-loss', 'gradient'],
-        profiles: ALL_PROFILES,
         difficulty: 'intermediate',
         examples: [
             'If train data loss is 0.40 and the regularization penalty is 0.05, the training objective is 0.45.',
@@ -86,7 +78,6 @@ export const CONCEPTS: readonly ConceptEntry[] = Object.freeze([
             'In this 2D playground, the colored field samples the model across the input plane. The boundary lies where the winning class changes. Smooth shading can show probability or confidence; discretized output shows hard class regions. Data points are evidence overlaid on the model’s field, not the boundary itself.',
         aliases: ['classification boundary', 'class boundary', 'decision surface'],
         related: ['data-loss', 'activation'],
-        profiles: ALL_PROFILES,
         difficulty: 'beginner',
         examples: [
             'On the Circle dataset, a useful decision boundary can curve around the inner class.',
@@ -102,7 +93,6 @@ export const CONCEPTS: readonly ConceptEntry[] = Object.freeze([
             'Nonlinear hidden activations let stacked layers learn patterns that a purely linear network cannot. The recipe chooses the hidden activation, while the task fixes the output activation. Inspection statistics summarize sampled activation values; they are not raw values left by one arbitrary forward pass.',
         aliases: ['activation function', 'neuron activation', 'hidden activation'],
         related: ['decision-boundary', 'gradient'],
-        profiles: ALL_PROFILES,
         difficulty: 'beginner',
         examples: [
             'ReLU returns zero for a negative input and passes a positive input through.',
@@ -118,7 +108,6 @@ export const CONCEPTS: readonly ConceptEntry[] = Object.freeze([
             'Backpropagation computes gradients for weights and biases, and the optimizer uses them to update the model. This playground reports data, penalty, and total gradient norms. Global-norm clipping, when enabled, rescales the complete objective gradient before the optimizer receives it.',
         aliases: ['objective gradient', 'parameter gradient', 'backprop gradient'],
         related: ['training-objective', 'activation'],
-        profiles: ALL_PROFILES,
         difficulty: 'intermediate',
         examples: [
             'With plain SGD, a positive gradient moves that parameter downward; the learning rate controls how far.',
@@ -134,7 +123,6 @@ export const CONCEPTS: readonly ConceptEntry[] = Object.freeze([
             'The worker keeps a bounded set of checkpoints with model parameters, optimizer state, and paired evaluation metadata. Restoring pauses at that state and refreshes its evidence. A checkpoint is not a saved run, does not persist across reloads, and does not guarantee the same future shuffle sequence.',
         aliases: ['training checkpoint', 'model checkpoint', 'restore point'],
         related: ['data-loss', 'training-objective'],
-        profiles: ALL_PROFILES,
         difficulty: 'beginner',
         examples: [
             'Restore Step 500 to inspect that model again, then resume from its parameters and optimizer state.',
@@ -149,7 +137,6 @@ export const CONCEPTS: readonly ConceptEntry[] = Object.freeze([
             'The optimizer uses the learning rate to scale parameter updates. Larger values can move faster but may overshoot or make loss unstable; smaller values can be steadier but slower. A schedule can change the rate as training proceeds.',
         aliases: ['step size', 'optimizer learning rate', 'update scale'],
         related: ['gradient', 'training-objective'],
-        profiles: ALL_PROFILES,
         difficulty: 'beginner',
         examples: [
             'With plain SGD, learning rate 0.1 moves a parameter ten times as far as 0.01 for the same gradient.',
@@ -165,7 +152,6 @@ export const CONCEPTS: readonly ConceptEntry[] = Object.freeze([
             'Membership is deterministic and stays fixed while the current prepared experiment trains. Data-recipe changes or Reshuffle split rebuild membership. Test examples never drive weight updates; full-split test evidence measures held-out performance at the same model step.',
         aliases: ['data split', 'training test split', 'held-out split'],
         related: ['data-loss', 'training-objective'],
-        profiles: ALL_PROFILES,
         difficulty: 'beginner',
         examples: [
             'With 200 generated examples and a 70% train ratio, 140 train and 60 are held out for test.',
@@ -180,7 +166,6 @@ export const CONCEPTS: readonly ConceptEntry[] = Object.freeze([
             'The worker shuffles the training examples, processes each one once in mini-batches, and increments Epoch only after the full training set is consumed. The final batch may be smaller than the configured batch size. Epoch counts data passes, not convergence or model quality.',
         aliases: ['training epoch', 'data pass', 'full training pass'],
         related: ['learning-rate', 'checkpoint'],
-        profiles: ALL_PROFILES,
         difficulty: 'beginner',
         examples: [
             'With 150 training examples and batch size 64, one epoch completes after batches of 64, 64, and 22 examples.',
@@ -192,27 +177,6 @@ const conceptsById = new Map<string, ConceptEntry>(
     CONCEPTS.map((entry) => [entry.id, entry]),
 );
 
-function normalizeLookupTerm(term: string): string {
-    return term.trim().toLowerCase();
-}
-
-const conceptsByTerm = new Map<string, ConceptEntry>();
-for (const entry of CONCEPTS) {
-    conceptsByTerm.set(normalizeLookupTerm(entry.canonicalTerm), entry);
-    for (const alias of entry.aliases) {
-        conceptsByTerm.set(normalizeLookupTerm(alias), entry);
-    }
-}
-
 export function getConceptById(id: string): ConceptEntry | undefined {
     return conceptsById.get(id);
-}
-
-export function findConcept(term: string): ConceptEntry | undefined {
-    const normalizedTerm = normalizeLookupTerm(term);
-    return normalizedTerm ? conceptsByTerm.get(normalizedTerm) : undefined;
-}
-
-export function getConceptsForProfile(profile: AudienceMode): readonly ConceptEntry[] {
-    return CONCEPTS.filter((entry) => entry.profiles.includes(profile));
 }

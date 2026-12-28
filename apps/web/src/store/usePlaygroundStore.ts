@@ -19,7 +19,6 @@ import {
 import type { RecipeEditIssue, RecipeEditResult } from './recipeEdits.ts';
 
 export interface FeaturesUI {
-    canvasNetworkGraph: boolean;
     webgpuGrid: boolean;
 }
 
@@ -102,7 +101,6 @@ export interface PlaygroundStore {
 export type PlaygroundStoreApi = UseBoundStore<StoreApi<PlaygroundStore>>;
 
 const DEFAULT_FEATURES_UI: FeaturesUI = {
-    canvasNetworkGraph: true,
     webgpuGrid: true,
 };
 

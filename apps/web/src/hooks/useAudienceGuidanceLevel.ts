@@ -1,7 +1,7 @@
-import { getAudienceProfile } from '../productShell/audienceProfiles.ts';
+import { GUIDANCE_LEVELS } from '../productShell/audienceProfiles.ts';
 import { useLayoutStore } from '../store/useLayoutStore.ts';
 
 export function useAudienceGuidanceLevel() {
     const audienceMode = useLayoutStore((state) => state.audienceMode);
-    return getAudienceProfile(audienceMode).guidanceLevel;
+    return GUIDANCE_LEVELS[audienceMode];
 }

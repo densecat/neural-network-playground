@@ -195,7 +195,6 @@ vi.mock('../worker/workerBridge.ts', () => ({
     terminateWorker: () => fakeTerminateWorker(),
     startRenderLoop: () => fakeStartRenderLoop(),
     stopRenderLoop: () => fakeStopRenderLoop(),
-    getCurrentRunId: vi.fn().mockReturnValue(1),
 }));
 
 // Stub visual sub-components so tests stay focused on training logic.

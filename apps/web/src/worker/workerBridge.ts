@@ -793,20 +793,6 @@ export function postStreamCommand(cmd: MainToWorkerCommand): void {
 // ── Run Lifecycle ──
 
 /**
- * Increment the run ID. Call this when the network is reinitialized or reset.
- * Returns the new run ID.
- */
-export function newRun(): number {
-    _currentRunId++;
-    _latestSnapshotId = -1;
-    _minimumSnapshotRevision = 0;
-    _frameApplicationBlocked = false;
-    _pendingSnapshot = null;
-    clearSharedBuffersIfRunMismatch();
-    return _currentRunId;
-}
-
-/**
  * Set the run ID to a specific value (used to sync with worker's runId).
  */
 export function newRunTo(targetRunId: number): void {
@@ -844,13 +830,6 @@ export function discardPendingSnapshot(
         protocolVersion: WORKER_PROTOCOL_VERSION,
     });
     return true;
-}
-
-/**
- * Get the current run ID.
- */
-export function getCurrentRunId(): number {
-    return _currentRunId;
 }
 
 // ── Subscription ──

@@ -8,8 +8,6 @@ import {
 } from '@nn-playground/shared';
 import {
     getRecipeDrift,
-    isSameCanonicalRecipe,
-    summarizeRecipe,
 } from './recipeIdentity.ts';
 
 function makeRecipe(
@@ -23,18 +21,6 @@ function makeRecipe(
 }
 
 describe('recipe identity drift', () => {
-    it('uses canonical recipe keys for current/catalog equality', () => {
-        const first = PREPARED_PRESETS[0].prepared;
-        const equivalent = {
-            ...first,
-            identities: { ...first.identities },
-        };
-
-        expect(isSameCanonicalRecipe(first, equivalent)).toBe(true);
-        expect(isSameCanonicalRecipe(first, PREPARED_PRESETS[1].prepared)).toBe(false);
-        expect(isSameCanonicalRecipe(null, first)).toBe(false);
-    });
-
     it('uses exact fingerprints for trained/current drift instead of fragment equality', () => {
         const sameRecipe = makeRecipe();
         const trained = PREPARED_PRESETS[0].prepared.identities.recipeFingerprint;
@@ -100,27 +86,5 @@ describe('recipe identity drift', () => {
             snapshotValue: '4 x 4',
             currentValue: '8 x 4',
         });
-    });
-
-    it('summarizes the exact validated recipe for compact cards', () => {
-        const summary = summarizeRecipe(makeRecipe((document) => {
-            document.recipe.task.dataset = 'xor';
-            document.recipe.model.hiddenLayers = [6, 3];
-            document.recipe.model.hiddenActivation = 'relu';
-            document.recipe.training.optimizer = {
-                kind: 'adam',
-                beta1: 0.9,
-                beta2: 0.999,
-                epsilon: 1e-8,
-            };
-            document.recipe.training.learningRate = 0.003;
-        }));
-
-        expect(summary.dataset).toBe('XOR classification');
-        expect(summary.architecture).toBe('2 -> 6 x 3 -> 1, relu');
-        expect(summary.training).toBe('Adam, lr 0.003');
-        expect(summary.lossAndBatch).toBe('binary cross entropy, batch 10');
-        expect(summary.features).toBe('x, y');
-        expect(summary.featureCount).toBe('2 features');
     });
 });

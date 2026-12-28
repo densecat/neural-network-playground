@@ -10,7 +10,7 @@ import {
 import {
     resetFrameBuffer,
     updateFrameBuffer,
-    getFrameVersion,
+    getFrameVersions,
 } from '../../worker/frameBuffer.ts';
 import { useTrainingStore } from '../../store/useTrainingStore.ts';
 import { useLayoutStore } from '../../store/useLayoutStore.ts';
@@ -24,7 +24,6 @@ import {
     hitTestEdge,
     hitTestNode,
     paintEdges,
-    paintLabels,
     paintNodes,
     shouldRenderEdge,
 } from './networkGraphPainter.ts';
@@ -34,7 +33,7 @@ const MULTICLASS_PREPARED = PREPARED_PRESETS.find(
     (entry) => entry.id === 'three-class-clusters',
 )!.prepared;
 
-// Minimal Canvas2D mock — just enough for paintEdges/paintNodes/paintLabels
+// Minimal Canvas2D mock — just enough for paintEdges/paintNodes
 // to run. We assert at the integration level that the component mounts and
 // triggers a paint; the painter helpers are exercised in isolation below.
 function createMockContext() {
@@ -143,7 +142,7 @@ describe('NetworkGraphCanvas', () => {
                 biases,
                 weightLayout: { layerSizes },
             });
-            useTrainingStore.setState({ frameVersion: getFrameVersion() });
+            useTrainingStore.setState({ frameVersion: getFrameVersions().frameVersion });
         });
 
         // Match the network shape the component reads from the store.
@@ -529,11 +528,10 @@ describe('networkGraphPainter helpers', () => {
         });
     });
 
-    it('paintEdges / paintNodes / paintLabels do not throw on an empty network', () => {
+    it('paintEdges / paintNodes do not throw on an empty network', () => {
         const ctx = createMockContext() as unknown as CanvasRenderingContext2D;
         expect(() => paintEdges(ctx, nodePositions, null, null)).not.toThrow();
         expect(() => paintNodes(ctx, nodePositions, null)).not.toThrow();
-        expect(() => paintLabels(ctx, nodePositions, ['Input', 'Output'])).not.toThrow();
     });
 
     it('defines edge filter options used by the graph legend', () => {

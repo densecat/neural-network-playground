@@ -1,14 +1,9 @@
 // ── Canvas Network Graph (AS-5) ──────────────────────────────────────────────
-// Canvas and SVG share the plot layout, layer labels and DOM overlays for
-// per-neuron mini heatmaps, the tooltip and the accessible structure.
+// One canvas paints edges and nodes; layer labels, per-neuron mini heatmaps,
+// the tooltip and the accessible node buttons are DOM overlays.
 //
-// Selection is shared with NetworkGraphSVG through an optional external controller;
-// reads everything from the same stores. Toggle is owned by the parent
-// `NetworkGraph` switcher.
-//
-// Why a single canvas? The SVG renderer commits ~650 DOM nodes per frame
-// for a 16+16 hidden-layer network and re-runs style recalc on every hover
-// className flip. The canvas renderer does one clearRect, ~6 stroke()
+// Why a single canvas? SVG would commit ~650 DOM nodes per frame for a 16+16
+// hidden-layer network and re-run style recalc on every hover. The canvas does one clearRect, ~6 stroke()
 // calls (edge buckets) and a handful of fill()s — typically <0.5ms
 // regardless of network size.
 //
@@ -31,7 +26,7 @@ import { getActiveFeatures } from '@nn-playground/engine';
 import type { ActivationType, DatasetType, FeatureFlags, LayerStats } from '@nn-playground/engine';
 import { MAX_HIDDEN_LAYERS, writeNormalizedHeatmap } from '@nn-playground/shared';
 import { getFrameBuffer } from '../../worker/frameBuffer.ts';
-import { extractNeuronGrid, layerBiasOffset, layerWeightOffset } from '../../worker/frameBufferLayout.ts';
+import { extractNeuronGrid, layerBiasOffset } from '../../worker/frameBufferLayout.ts';
 import { getDatasetTopologyHint } from '../../data/datasetInsights.ts';
 import { getLessonDefinition } from '../../lessons/lessonRegistry.ts';
 import {
@@ -45,8 +40,6 @@ import {
     deriveNodeGeometry,
     describeGraphNode,
     edgeRefKey,
-    edgeColor,
-    nodeColor,
     hitTestEdge,
     hitTestNode,
     nodeRefKey,
@@ -55,7 +48,7 @@ import {
     shouldRenderEdge,
 } from './networkGraphPainter.ts';
 
-// ── Layout constants — match the SVG renderer for visual parity ────────────
+// ── Layout constants ────────────
 const MIN_LAYER_GAP = 120;
 /** Used only when a network would otherwise overflow even at MIN_ZOOM. */
 const TIGHT_LAYER_GAP = 88;
@@ -301,7 +294,7 @@ function LocalNetworkGraphCanvas() {
     const controller = useNetworkSelectionController();
     return <NetworkGraphCanvasView controller={controller} />;
 }
-export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { readonly controller: NetworkSelectionController; readonly renderer?: 'canvas' | 'svg' }) {
+export function NetworkGraphCanvasView({ controller }: { readonly controller: NetworkSelectionController }) {
     const theme = useThemeStore((s) => s.resolved);
     const palette = useMemo(() => { void theme; return readPlotPalette(); }, [theme]);
 
@@ -376,7 +369,6 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
     );
 
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const svgRef = useRef<SVGSVGElement>(null);
     const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
     // Latest observed size, so the Fit command stays referentially stable.
     const containerSizeRef = useRef(containerSize);
@@ -452,7 +444,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         });
     }, [layers]);
 
-    // Flat-buffer view, identical contract to the SVG renderer's `flat`.
+    // Flat-buffer view of the current weights and biases.
     const flat = useMemo<FlatNetworkView | null>(() => {
         void paramsVersion;
         const fb = getFrameBuffer();
@@ -466,7 +458,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         return null;
     }, [paramsVersion, layersKey, generation]);
 
-    // Per-neuron heatmap source data — same derivation as the SVG renderer.
+    // Per-neuron heatmap source data.
     // Output: array indexed [hidden1, hidden2, ..., output], one entry per
     // non-input neuron in render order.
     const neuronGrids = useMemo<NeuronGridEntry[] | null>(() => {
@@ -600,7 +592,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         [viewport],
     );
 
-    /** Tooltip text for a hovered node, mirroring the SVG renderer's format. */
+    /** Tooltip text for a hovered node. */
     const buildNodeTooltipLines = useCallback(
         (layerIdx: number, nodeIdx: number): string[] => {
             const isInput = layerIdx === 0;
@@ -691,8 +683,8 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
 
     // ── Pointer wiring ──────────────────────────────────────────────────────
     const handlePointerMove = useCallback(
-        (event: React.PointerEvent<HTMLCanvasElement | SVGSVGElement>) => {
-            const canvas = canvasRef.current ?? svgRef.current;
+        (event: React.PointerEvent<HTMLCanvasElement>) => {
+            const canvas = canvasRef.current;
             if (!canvas) return;
             const rect = canvas.getBoundingClientRect();
             const screenX = event.clientX - rect.left;
@@ -770,7 +762,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         ],
     );
 
-    const handlePointerDown = useCallback((event: React.PointerEvent<HTMLCanvasElement | SVGSVGElement>) => {
+    const handlePointerDown = useCallback((event: React.PointerEvent<HTMLCanvasElement>) => {
         if (event.button !== 0) return;
         dragRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, moved: false };
         setIsDragging(true);
@@ -780,7 +772,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
         setTooltip(null);
     }, []);
 
-    const finishPointerDrag = useCallback((event: React.PointerEvent<HTMLCanvasElement | SVGSVGElement>) => {
+    const finishPointerDrag = useCallback((event: React.PointerEvent<HTMLCanvasElement>) => {
         if (dragRef.current?.pointerId === event.pointerId) {
             if (event.type !== 'pointercancel' && !dragRef.current.moved) {
                 const rect = event.currentTarget.getBoundingClientRect();
@@ -800,7 +792,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
     // there is a no-op and zooming would also scroll the workspace. A native
     // non-passive listener is required for the zoom gesture.
     useEffect(() => {
-        const canvas = canvasRef.current ?? svgRef.current;
+        const canvas = canvasRef.current;
         if (!canvas) return undefined;
         const handleWheel = (event: WheelEvent) => {
             // At a zoom limit the page scrolls instead of trapping the wheel.
@@ -895,7 +887,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
                 }
             }}
         >
-            {renderer === 'canvas' ? <canvas
+            <canvas
                 ref={canvasRef}
                 role="img"
                 aria-label="Neural network graph"
@@ -911,42 +903,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
                 onPointerUp={finishPointerDrag}
                 onPointerCancel={finishPointerDrag}
                 onPointerLeave={handlePointerLeave}
-            /> : <svg ref={svgRef} role="img" aria-label="Neural network graph" aria-describedby="network-graph-desc"
-                viewBox={`0 0 ${Math.max(1, containerSize.width)} ${Math.max(1, containerSize.height)}`}
-                style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
-                onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={finishPointerDrag}
-                onPointerCancel={finishPointerDrag} onPointerLeave={handlePointerLeave}>
-                <g transform={`translate(${viewport.panX} ${viewport.panY}) scale(${viewport.zoom})`}>
-                    {flat && nodePositions.flatMap((layer, l) => l === 0 ? [] : layer.flatMap((node, i) => nodePositions[l - 1].map((prev, j) => {
-                        const weight = flat.weights[layerWeightOffset(flat.layerSizes, l - 1) + i * flat.layerSizes[l - 1] + j];
-                        if (!Number.isFinite(weight) || !shouldRenderEdge(weight, edgeFilter)) return null;
-                        const key = edgeRefKey(l, i, j);
-                        const selected = controller.model.kind === 'selected' && controller.model.highlightedEdgeKeys.has(key);
-                        const intensity = nodeActivationByKey.get(nodeRefKey(l, i)) ?? 0;
-                        const cp = (node.x - prev.x) * .45;
-                        return <path key={key} role="button" tabIndex={0}
-                            aria-label={`Weight: ${toFixedLabel(weight)}. Connection: ${describeGraphNode(l - 1, j, layers.length)} to ${describeGraphNode(l, i, layers.length)}`}
-                            onFocus={() => setTooltip({ x: (prev.x + node.x) / 2 * viewport.zoom + viewport.panX, y: (prev.y + node.y) / 2 * viewport.zoom + viewport.panY, text: [`Weight: ${toFixedLabel(weight)}`, `Layer ${l}, [${j}→${i}]`] })}
-                            onBlur={() => setTooltip(null)} data-edge-key={key} data-edge-selected={selected}
-                            d={`M ${prev.x},${prev.y} C ${prev.x + cp},${prev.y} ${node.x - cp},${node.y} ${node.x},${node.y}`}
-                            fill="none" stroke={viewMode === 'activations' && !selected ? `rgba(${weight >= 0 ? '244, 99, 48' : '59, 130, 246'},${.12 + intensity * .72})` : edgeColor(weight, selected)}
-                            strokeWidth={selected ? 1.5 + Math.min(3, Math.abs(weight)) * 1.5 : viewMode === 'activations' ? .5 + intensity * 2.2 : Math.max(.5, Math.min(3, Math.abs(weight) * 1.5))}
-                            opacity={controller.model.kind === 'selected' && !selected ? .28 : 1} strokeDasharray={selected && weight < 0 ? '6 4' : undefined} />;
-                    })))}
-                    {nodePositions.flatMap((layer, l) => layer.map((node, i) => {
-                        const selected = controller.selectedNode?.layerIdx === l && controller.selectedNode.nodeIdx === i;
-                        return <rect key={nodeRefKey(l, i)} className="network-node" x={node.x - geometry.width / 2} y={node.y - geometry.height / 2}
-                            width={geometry.width} height={geometry.height} rx={geometry.cornerRadius} fill={palette.surface}
-                            stroke={selected ? palette.text : l > 0 && l < layers.length - 1 ? nodeColor((flat?.biases[layerBiasOffset(flat.layerSizes, l - 1) + i] ?? 0) >= 0 ? 1 : -1) : palette.rule} strokeWidth={selected ? 3 : 1.5} />;
-                    }))}
-                    {nodePositions.flatMap((layer, l) => layer.map((node, i) => {
-                        const health = nodeHealthByKey.get(nodeRefKey(l, i));
-                        return health ? <rect key={`health-${l}-${i}`} x={node.x - geometry.width / 2 - 4} y={node.y - geometry.height / 2 - 4}
-                            width={geometry.width + 8} height={geometry.height + 8} rx={geometry.cornerRadius + 4} fill="none"
-                            stroke={health === 'low' ? 'rgba(239, 68, 68, .78)' : 'rgba(234, 179, 8, .82)'} strokeWidth={2} strokeDasharray={health === 'low' ? '3 3' : '1 3'} /> : null;
-                    }))}
-                </g>
-            </svg>}
+            />
 
             {showLessonGhostLayer && ghostLayerX != null && (
                 <div
@@ -993,7 +950,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
                     const gridAvailable = getNeuronGridIndex(layerIdx, nodeIdx) !== null;
                     const unavailable = layerIdx > 0 && !gridAvailable;
                     return <button key={nodeRefKey(layerIdx, nodeIdx)} type="button"
-                        className="network-node-target" aria-label={renderer === 'svg' ? [label, ...buildNodeTooltipLines(layerIdx, nodeIdx).filter((line) => line !== label)].join('. ') : label} aria-pressed={selected}
+                        className="network-node-target" aria-label={label} aria-pressed={selected}
                         data-neuron-key={nodeRefKey(layerIdx, nodeIdx)} data-grid-available={gridAvailable}
                         aria-description={unavailable ? 'Activation grid not available' : undefined}
                         title={buildNodeTooltipLines(layerIdx, nodeIdx).join('. ')}
@@ -1030,7 +987,7 @@ export function NetworkGraphCanvasView({ controller, renderer = 'canvas' }: { re
                 </div>
             )}
 
-            {/* Tooltip — same DOM-overlay style as the SVG renderer */}
+            {/* Tooltip */}
             {tooltip && (
                 <div
                     className="network-tooltip"

@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { AUDIENCE_MODES } from '../productShell/audienceProfiles.ts';
 import {
     CONCEPTS,
     CONCEPT_IDS,
-    findConcept,
     getConceptById,
-    getConceptsForProfile,
     type ConceptId,
 } from './conceptCatalog.ts';
 
@@ -33,20 +30,6 @@ describe('concept catalog', () => {
         expect(getConceptById('')).toBeUndefined();
     });
 
-    it('finds canonical terms and aliases with case-insensitive trimmed lookup', () => {
-        expect(findConcept('  DATA LOSS  ')?.id).toBe('data-loss');
-        expect(findConcept(' Objective Function ')?.id).toBe('training-objective');
-        expect(findConcept('BACKPROP GRADIENT')?.id).toBe('gradient');
-        expect(findConcept('unknown concept')).toBeUndefined();
-        expect(findConcept('   ')).toBeUndefined();
-    });
-
-    it('filters concepts by profile without changing stable order', () => {
-        for (const mode of AUDIENCE_MODES) {
-            expect(getConceptsForProfile(mode).map((entry) => entry.id)).toEqual(EXPECTED_ORDER);
-        }
-    });
-
     it('contains the scientifically reviewed copy and metadata', () => {
         expect(getConceptById('data-loss')).toMatchObject({
             canonicalTerm: 'Data loss',
@@ -56,7 +39,6 @@ describe('concept catalog', () => {
                 'The playground reports data loss separately from regularization. Full-split train and test values are averaged at the same model step, while the batch trend is an exponential moving average of mini-batch data loss. Classification uses cross-entropy; regression uses mean squared error or Huber loss.',
             aliases: ['prediction loss', 'predictive loss', 'fit loss'],
             related: ['training-objective', 'decision-boundary'],
-            profiles: ['beginner', 'explore', 'lab'],
             difficulty: 'beginner',
             examples: [
                 'On the same test split with the same loss rule, data loss 0.30 is better than 0.60.',
@@ -146,7 +128,6 @@ describe('concept catalog', () => {
                 'The optimizer uses the learning rate to scale parameter updates. Larger values can move faster but may overshoot or make loss unstable; smaller values can be steadier but slower. A schedule can change the rate as training proceeds.',
             aliases: ['step size', 'optimizer learning rate', 'update scale'],
             related: ['gradient', 'training-objective'],
-            profiles: ['beginner', 'explore', 'lab'],
             difficulty: 'beginner',
             examples: [
                 'With plain SGD, learning rate 0.1 moves a parameter ten times as far as 0.01 for the same gradient.',
@@ -161,7 +142,6 @@ describe('concept catalog', () => {
                 'Membership is deterministic and stays fixed while the current prepared experiment trains. Data-recipe changes or Reshuffle split rebuild membership. Test examples never drive weight updates; full-split test evidence measures held-out performance at the same model step.',
             aliases: ['data split', 'training test split', 'held-out split'],
             related: ['data-loss', 'training-objective'],
-            profiles: ['beginner', 'explore', 'lab'],
             difficulty: 'beginner',
             examples: [
                 'With 200 generated examples and a 70% train ratio, 140 train and 60 are held out for test.',
@@ -175,7 +155,6 @@ describe('concept catalog', () => {
                 'The worker shuffles the training examples, processes each one once in mini-batches, and increments Epoch only after the full training set is consumed. The final batch may be smaller than the configured batch size. Epoch counts data passes, not convergence or model quality.',
             aliases: ['training epoch', 'data pass', 'full training pass'],
             related: ['learning-rate', 'checkpoint'],
-            profiles: ['beginner', 'explore', 'lab'],
             difficulty: 'beginner',
             examples: [
                 'With 150 training examples and batch size 64, one epoch completes after batches of 64, 64, and 22 examples.',
@@ -196,13 +175,11 @@ describe('concept catalog', () => {
         expect(new Set(normalizedLookupTerms).size).toBe(normalizedLookupTerms.length);
     });
 
-    it('references only valid related IDs and includes every profile once', () => {
+    it('references only valid related IDs', () => {
         const validIds = new Set(CONCEPT_IDS);
 
         for (const entry of CONCEPTS) {
             expect(entry.related.every((id) => validIds.has(id))).toBe(true);
-            expect(entry.profiles).toEqual(AUDIENCE_MODES);
-            expect(new Set(entry.profiles).size).toBe(AUDIENCE_MODES.length);
         }
     });
 
@@ -214,7 +191,6 @@ describe('concept catalog', () => {
             expect(Object.isFrozen(entry)).toBe(true);
             expect(Object.isFrozen(entry.aliases)).toBe(true);
             expect(Object.isFrozen(entry.related)).toBe(true);
-            expect(Object.isFrozen(entry.profiles)).toBe(true);
             expect(Object.isFrozen(entry.examples)).toBe(true);
         }
     });

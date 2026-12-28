@@ -35,8 +35,8 @@ network region, and `useTraining` alone sends the cached demand to the worker.
 Inspection store/frame-buffer/worker access stays in
 `useInspectionPanelController`; its React-free display model feeds the view.
 Boundary state access stays in `useDecisionBoundaryModel`; its pure derivation
-feeds a canvas responsible only for painting and size. The canvas network
-renderers remain supported and share geometry, tokens, and selection semantics.
+feeds a canvas responsible only for painting and size. The network graph has
+one canvas renderer with DOM overlays.
 
 Transport and Saved runs share one save controller. Capture obtains one artifact;
 persistence Retry and Download pending evidence reuse it exactly. Native locking
