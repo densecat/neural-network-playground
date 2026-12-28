@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
+import { lab } from './atelier-helpers';
 
 const MEMORY_KEY = 'nn-playground-experiment-memory-v2';
 type GatedWindow = Window & { releaseDigest?: () => void; digestBlocked?: boolean; gateDigest?: boolean };
 
 async function openHistory(page: Page) {
     await page.goto('./');
-    await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+    await lab(page, 'Saved');
     const history = page.locator('.saved-runs');
     await expect(history.getByRole('button', { name: 'Save current run', exact: true })).toBeEnabled();
     return history;
@@ -44,7 +45,7 @@ test('two tabs preserve both saves when a stale save is delayed during validatio
     expect(stored.find((record: { id: string }) => record.id === first.id)).toEqual(first);
     expect(new Set(stored.map((record: { id: string }) => record.id)).size).toBe(2);
     await second.reload();
-    await second.getByRole('button', { name: 'Saved runs', exact: true }).click();
+    await lab(second, 'Saved');
     await expect(secondHistory.getByRole('article')).toHaveCount(2);
 });
 

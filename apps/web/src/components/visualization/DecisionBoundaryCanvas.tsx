@@ -7,6 +7,7 @@ import { readPlotPalette, useThemeStore } from '../../store/theme.ts';
 import { CLASS_COLORS, CLASS_RGB, fieldColor, hexRgb, writeFieldColors } from './plotColors.ts';
 import type { DataPoint } from '@nn-playground/engine';
 import { EmptyState } from '../common/EmptyState.tsx';
+import { drawVisiblePlane } from './plotView.ts';
 import type { DecisionBoundaryDisplayModel } from './decisionBoundaryModel.ts';
 
 export {
@@ -18,18 +19,20 @@ export {
 // ── Constants ──
 const TRAIN_RADIUS = 3.5;
 const TEST_RADIUS = 3;
-const POINT_STROKE_DARK = 'rgba(0,0,0,0.5)';
+const POINT_STROKE_DARK = 'rgba(0,0,0,0.85)';
 const POINT_STROKE_LIGHT = '#fff';
 const HEATMAP_ALPHA = 255;
 const UNCERTAINTY_THRESHOLD = 0.12;
 const MULTICLASS_PALETTE = [
-    { label: 'Class 0', color: CLASS_COLORS[0], rgb: CLASS_RGB[0] },
-    { label: 'Class 1', color: CLASS_COLORS[1], rgb: CLASS_RGB[1] },
-    { label: 'Class 2', color: CLASS_COLORS[2], rgb: CLASS_RGB[2] },
+    { label: 'Blue', color: CLASS_COLORS[0], rgb: CLASS_RGB[0] },
+    { label: 'Orange', color: CLASS_COLORS[1], rgb: CLASS_RGB[1] },
+    { label: 'Green', color: CLASS_COLORS[2], rgb: CLASS_RGB[2] },
 ] as const;
 
 export interface DecisionBoundaryCanvasProps {
     readonly model: DecisionBoundaryDisplayModel;
+    /** Half-width of the plane to show; see plotExtent. */
+    readonly extent?: number;
 }
 
 // ── Drawing helpers (pure functions, no hooks) ──
@@ -37,6 +40,7 @@ export interface DecisionBoundaryCanvasProps {
 function drawHeatmap(
     ctx: CanvasRenderingContext2D,
     grid: ArrayLike<number>,
+    extent: number,
     canvasW: number,
     canvasH: number,
     discretize: boolean,
@@ -51,7 +55,7 @@ function drawHeatmap(
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(tempCanvas, 0, 0, canvasW, canvasH);
+    drawVisiblePlane(ctx, tempCanvas, extent, canvasW, canvasH);
 }
 
 function writeMulticlassBoundaryImageData(
@@ -78,6 +82,7 @@ function drawMulticlassHeatmap(
     ctx: CanvasRenderingContext2D,
     classGrid: Uint8Array,
     confidenceGrid: Float32Array,
+    extent: number,
     canvasW: number,
     canvasH: number,
     tempCanvas: HTMLCanvasElement,
@@ -91,7 +96,7 @@ function drawMulticlassHeatmap(
     tempCtx.putImageData(imageData, 0, 0);
     ctx.imageSmoothingEnabled = uncertain || !discretize;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(tempCanvas, 0, 0, canvasW, canvasH);
+    drawVisiblePlane(ctx, tempCanvas, extent, canvasW, canvasH);
 }
 
 export function classifyPointFromGrid(
@@ -122,6 +127,7 @@ function writeUncertaintyOverlay(
 function drawUncertaintyOverlay(
     ctx: CanvasRenderingContext2D,
     grid: ArrayLike<number>,
+    extent: number,
     canvasW: number,
     canvasH: number,
     tempCanvas: HTMLCanvasElement,
@@ -132,7 +138,7 @@ function drawUncertaintyOverlay(
     tempCtx.putImageData(imageData, 0, 0);
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    ctx.drawImage(tempCanvas, 0, 0, canvasW, canvasH);
+    drawVisiblePlane(ctx, tempCanvas, extent, canvasW, canvasH);
     ctx.restore();
 }
 
@@ -141,6 +147,7 @@ function drawMisclassificationOverlay(
     points: DataPoint[],
     grid: ArrayLike<number>,
     gridSize: number,
+    extent: number,
     canvasW: number,
     canvasH: number,
     isTest: boolean,
@@ -158,8 +165,8 @@ function drawMisclassificationOverlay(
         const gx = Math.max(0,Math.min(gridSize-1,Math.round((p.x+1)/2*(gridSize-1))));
         const gy = Math.max(0,Math.min(gridSize-1,Math.round((1-p.y)/2*(gridSize-1))));
         if ((multiclass ? grid[gy*gridSize+gx] : classifyPointFromGrid(p, grid, gridSize)) === p.label) continue;
-        const px = ((p.x + 1) / 2) * canvasW;
-        const py = (1 - (p.y + 1) / 2) * canvasH;
+        const px = (p.x / extent + 1) / 2 * canvasW;
+        const py = (1 - p.y / extent) / 2 * canvasH;
         ctx.beginPath();
         ctx.arc(px, py, radius, 0, Math.PI * 2);
         ctx.stroke();
@@ -171,6 +178,7 @@ function drawMisclassificationOverlay(
 function drawPoints(
     ctx: CanvasRenderingContext2D,
     points: DataPoint[],
+    extent: number,
     canvasW: number,
     canvasH: number,
     isTest: boolean,
@@ -203,32 +211,19 @@ function drawPoints(
         ctx.beginPath();
 
         for (const p of batch) {
-            const px = ((p.x + 1) / 2) * canvasW;
-            const py = (1 - (p.y + 1) / 2) * canvasH;
+            const px = (p.x / extent + 1) / 2 * canvasW;
+            const py = (1 - p.y / extent) / 2 * canvasH;
             ctx.moveTo(px + radius, py);
             ctx.arc(px, py, radius, 0, Math.PI * 2);
         }
 
-        // Add subtle shadow for premium look
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.4)';
-        ctx.shadowBlur = 4;
-        ctx.shadowOffsetX = 0;
-        ctx.shadowOffsetY = 2;
-
         ctx.fill();
-
-        // Reset shadow for stroke
-        ctx.shadowColor = 'transparent';
-        ctx.shadowBlur = 0;
-        ctx.shadowOffsetX = 0;
-        ctx.shadowOffsetY = 0;
-
         if (isTest) {
+            ctx.strokeStyle = POINT_STROKE_DARK;
+            ctx.lineWidth = 1.5;
+        } else {
             ctx.strokeStyle = POINT_STROKE_LIGHT;
             ctx.lineWidth = 1;
-        } else {
-            ctx.strokeStyle = POINT_STROKE_DARK;
-            ctx.lineWidth = 0.5;
         }
         ctx.stroke();
     };
@@ -238,14 +233,10 @@ function drawPoints(
     }
 }
 
-function formatPercent(value: number): string {
-    return `${Math.round(value * 100)}%`;
-}
-
 // ── Component ──
 
 /** Paints the supplied accepted snapshot; only presentation theme is subscribed locally. */
-export const DecisionBoundaryCanvas = memo(function DecisionBoundaryCanvas({ model }: DecisionBoundaryCanvasProps) {
+export const DecisionBoundaryCanvas = memo(function DecisionBoundaryCanvas({ model, extent = 1 }: DecisionBoundaryCanvasProps) {
     const theme = useThemeStore((state) => state.resolved);
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -329,6 +320,7 @@ export const DecisionBoundaryCanvas = memo(function DecisionBoundaryCanvas({ mod
                 ctx,
                 model.classGrid,
                 model.confidenceGrid,
+                extent,
                 logicalW,
                 logicalH,
                 tempCanvasRef.current!,
@@ -351,6 +343,7 @@ export const DecisionBoundaryCanvas = memo(function DecisionBoundaryCanvas({ mod
             drawHeatmap(
                 ctx,
                 model.grid,
+                extent,
                 logicalW,
                 logicalH,
                 model.discretize,
@@ -362,6 +355,7 @@ export const DecisionBoundaryCanvas = memo(function DecisionBoundaryCanvas({ mod
                 drawUncertaintyOverlay(
                     ctx,
                     model.grid,
+                    extent,
                     logicalW,
                     logicalH,
                     tempCanvasRef.current!,
@@ -372,20 +366,20 @@ export const DecisionBoundaryCanvas = memo(function DecisionBoundaryCanvas({ mod
 
         // Rings go under the points, so each point keeps its class colour.
         if (model.kind === 'multiclass' && model.overlayMode === 'misclassification') {
-            drawMisclassificationOverlay(ctx, model.trainPoints, model.classGrid, model.layout.gridSize, logicalW, logicalH, false, true, background);
-            drawMisclassificationOverlay(ctx, model.visibleTestPoints, model.classGrid, model.layout.gridSize, logicalW, logicalH, true, true, background);
+            drawMisclassificationOverlay(ctx, model.trainPoints, model.classGrid, model.layout.gridSize, extent, logicalW, logicalH, false, true, background);
+            drawMisclassificationOverlay(ctx, model.visibleTestPoints, model.classGrid, model.layout.gridSize, extent, logicalW, logicalH, true, true, background);
         }
         if (model.kind === 'scalar' && model.overlayMode === 'misclassification' && model.grid && model.gridSize > 0) {
-            drawMisclassificationOverlay(ctx, model.trainPoints, model.grid, model.gridSize, logicalW, logicalH, false, false, background);
-            drawMisclassificationOverlay(ctx, model.misclassificationTestPoints, model.grid, model.gridSize, logicalW, logicalH, true, false, background);
+            drawMisclassificationOverlay(ctx, model.trainPoints, model.grid, model.gridSize, extent, logicalW, logicalH, false, false, background);
+            drawMisclassificationOverlay(ctx, model.misclassificationTestPoints, model.grid, model.gridSize, extent, logicalW, logicalH, true, false, background);
         }
 
         // Draw data points on top
         if (model.kind === 'scalar' || model.kind === 'multiclass') {
-            drawPoints(ctx, model.trainPoints, logicalW, logicalH, false, model.kind === 'multiclass', model.kind === 'scalar' && model.taskKind === 'regression' ? model.valueDomain : undefined, background);
-            drawPoints(ctx, model.visibleTestPoints, logicalW, logicalH, true, model.kind === 'multiclass', model.kind === 'scalar' && model.taskKind === 'regression' ? model.valueDomain : undefined, background);
+            drawPoints(ctx, model.trainPoints, extent, logicalW, logicalH, false, model.kind === 'multiclass', model.kind === 'scalar' && model.taskKind === 'regression' ? model.valueDomain : undefined, background);
+            drawPoints(ctx, model.visibleTestPoints, extent, logicalW, logicalH, true, model.kind === 'multiclass', model.kind === 'scalar' && model.taskKind === 'regression' ? model.valueDomain : undefined, background);
         }
-    }, [canvasSize, model, theme]);
+    }, [canvasSize, extent, model, theme]);
 
     // Paint immediately after React commits the latest frame. Snapshot delivery
     // is already rAF-gated in workerBridge, so an extra rAF here can keep
@@ -421,18 +415,11 @@ export const DecisionBoundaryCanvas = memo(function DecisionBoundaryCanvas({ mod
                 <p id={descriptionId} className="sr-only">
                     {model.accessibleDescription}
                 </p>
-                <div className="decision-boundary__overlay-badge" data-overlay-mode="multiclass">
-                    3 classes
-                </div>
-                <div className="decision-boundary__summary" aria-hidden="true">
-                    <span>Dominant class: {model.summary.dominantLabel}</span>
-                    <span>Average confidence: {formatPercent(model.summary.averageConfidence)}</span>
-                </div>
                 <div className="decision-boundary__legend">
-                    {MULTICLASS_PALETTE.map((entry, index) => (
+                    {MULTICLASS_PALETTE.map((entry) => (
                         <div className="decision-boundary__legend-item" key={entry.label}>
                             <div className="decision-boundary__swatch" style={{ background: entry.color }} />
-                            <span>Class {model.layout.classLabels[index]}</span>
+                            <span>{entry.label}</span>
                         </div>
                     ))}
                 </div>
@@ -453,17 +440,17 @@ export const DecisionBoundaryCanvas = memo(function DecisionBoundaryCanvas({ mod
             <p id={descriptionId} className="sr-only">
                 {model.accessibleDescription}
             </p>
-            <div className="decision-boundary__overlay-badge" data-overlay-mode={model.overlayMode}>
+            {model.overlayMode !== 'none' && <div className="decision-boundary__overlay-badge" data-overlay-mode={model.overlayMode}>
                 {model.overlayCopy.label}
-            </div>
+            </div>}
             <div className="decision-boundary__legend">
                 <div className="decision-boundary__legend-item">
                     <div className="decision-boundary__swatch" style={{ background: CLASS_COLORS[0] }} />
-                    <span>{model.taskKind === 'regression' ? `Value ${model.valueDomain?.[0].toFixed(2)}` : 'Class 0'}</span>
+                    <span>{model.taskKind === 'regression' ? `Value ${model.valueDomain?.[0].toFixed(2)}` : 'Blue'}</span>
                 </div>
                 <div className="decision-boundary__legend-item">
                     <div className="decision-boundary__swatch" style={{ background: CLASS_COLORS[1] }} />
-                    <span>{model.taskKind === 'regression' ? `Value ${model.valueDomain?.[1].toFixed(2)}` : 'Class 1'}</span>
+                    <span>{model.taskKind === 'regression' ? `Value ${model.valueDomain?.[1].toFixed(2)}` : 'Orange'}</span>
                 </div>
             </div>
         </div>

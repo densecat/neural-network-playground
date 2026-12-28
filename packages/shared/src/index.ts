@@ -1,11 +1,3 @@
-export {
-    valueToColor,
-    writeNormalizedHeatmap,
-    COLOR_BLUE,
-    COLOR_ORANGE,
-    COLOR_DARK,
-} from './colorScale.js';
-export type { RGB } from './colorScale.js';
 export { PREPARED_PRESETS, resolveRecipe } from './presets.js';
 export { generatePseudocode, generateNumPy, generateTFJS } from './codeExport.js';
 export {
@@ -69,7 +61,7 @@ export {
     DEFAULT_TRAINING,
     DEFAULT_DATA,
     DEFAULT_EXPERIMENT_DOCUMENT,
-    FIRST_RUN_EXERCISE_RECIPE,
+    STARTER_EXPERIMENT_DOCUMENT,
 } from './constants.js';
 export {
     PAUSE_REASONS,

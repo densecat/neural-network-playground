@@ -3,6 +3,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'jest-axe';
 import App from '../App.tsx';
+import { LAB_SECTIONS } from '../productShell/atelierTypes.ts';
 import { useLayoutStore } from '../store/useLayoutStore.ts';
 import { usePlaygroundStore } from '../store/usePlaygroundStore.ts';
 import { useTrainingStore } from '../store/useTrainingStore.ts';
@@ -183,14 +184,9 @@ describe('App shell integration', () => {
         });
 
         useLayoutStore.setState({
-            destination: 'playground', workspaceTab: 'network', setupTab: 'dataset', resultsTab: 'boundary', inspectTab: 'trace',
-
-            audienceMode: 'explore',
-
+            destination: 'playground', lab: null, setupTab: 'dataset', inspectTab: 'trace',
             activeLessonId: null,
             activeLessonStepIndex: null,
-            lessonCueDismissed: false,
-            hasStartedLesson: false,
         });
         useExperimentMemoryStore.setState({
             hydrationStatus: 'ready',
@@ -204,10 +200,13 @@ describe('App shell integration', () => {
         });
     });
 
-    it.each(['setup', 'network', 'results', 'inspect'] as const)('has no axe violations in the %s workspace', async (workspaceTab) => {
-        useLayoutStore.setState({ workspaceTab, lessonCueDismissed: true });
+    it.each([null, ...LAB_SECTIONS])('has no axe violations with the Lab at %s', async (lab) => {
+        useLayoutStore.setState({ lab });
         const { container } = render(<App />);
-        if (workspaceTab === 'inspect') await screen.findByText('Mock Inspection');
+        if (lab === 'numbers') await screen.findByText('Mock Loss Chart');
+        if (lab === 'hood') await screen.findByText('Mock Inspection');
+        if (lab === 'saved') await screen.findByText('Mock Run History');
+        if (lab === 'code') await screen.findByText('Mock Code Export');
         expect((await axe(container)).violations).toEqual([]);
     });
 
@@ -215,122 +214,126 @@ describe('App shell integration', () => {
         const user = userEvent.setup(); render(<App />);
         for (const element of [
             screen.getByRole('link', {name:'Skip to main content'}),
-            screen.getByRole('button', {name:'NN FORGE playground'}),
-            screen.getByRole('button', {name:'Playground'}),
-            screen.getByRole('button', {name:'Saved runs'}),
-            screen.getByRole('combobox', {name:'Color theme'}),
-            screen.getByRole('button', {name:'Lessons'}),
-            screen.getByRole('button', {name:'Utilities'}),
+            screen.getByRole('button', {name:'Play'}),
+            screen.getByRole('button', {name:'Lab'}),
+            screen.getByRole('button', {name:'Share'}),
+            screen.getByRole('button', {name:'More'}),
         ]) { await user.tab(); expect(element).toHaveFocus(); }
     });
 
-    it('opens utilities with keyboard navigation and restores focus after closing', async () => {
+    it('opens help from the More menu by keyboard and restores focus after closing', async () => {
         const user = userEvent.setup(); render(<App />);
-        const trigger = screen.getByRole('button', {name:'Utilities'});
+        const trigger = screen.getByRole('button', {name:'More'});
         await user.click(trigger);
-        const menu = screen.getByRole('menu');
-        await user.click(within(menu).getByRole('menuitem', {name:'Guidance'}));
-        const dialog = screen.getByRole('dialog', {name:'Guidance'});
+        expect(screen.getByRole('menuitem', {name:'Lessons'})).toHaveFocus();
+        await user.keyboard('{ArrowDown}');
+        expect(screen.getByRole('menuitem', {name:'Shortcuts & help'})).toHaveFocus();
+        await user.keyboard('{Enter}');
+        const dialog = screen.getByRole('dialog', {name:'Shortcuts & help'});
         expect(dialog).toHaveFocus();
-        await user.click(within(dialog).getByRole('button', {name:'Close Guidance'}));
+        await user.click(within(dialog).getByRole('button', {name:'Close Shortcuts & help'}));
         expect(trigger).toHaveFocus();
     });
 
-    it.each(['beginner', 'explore', 'lab'] as const)('keeps Setup and evidence available with %s guidance', async (audienceMode) => {
-        useLayoutStore.setState({ audienceMode });
+    it('reaches every tool from Play and asks only for the evidence on screen', async () => {
+        setViewportWidth(1000);
         const user = userEvent.setup(); render(<App />);
-        expect(usePlaygroundStore.getState().demand.needDecisionBoundary).toBe(true);
+        const demand = () => usePlaygroundStore.getState().demand;
+        expect(demand()).toMatchObject({needDecisionBoundary:true,needNeuronGrids:true,needConfusionMatrix:false});
 
-        const workspace = within(screen.getByRole('tablist', { name: 'Experiment workspace' }));
-        for (const name of ['Setup', 'Network', 'Results', 'Inspect']) {
-            expect(workspace.getByRole('tab', { name })).toBeVisible();
-        }
-        await user.click(workspace.getByRole('tab', { name: 'Setup' }));
-        const setup = within(screen.getByRole('navigation', { name: 'Setup sections' }));
-        for (const name of ['Data', 'Inputs & layers', 'Training']) {
-            expect(setup.getByRole('button', { name })).toBeVisible();
+        const labButton = screen.getByRole('button', {name:'Lab'});
+        expect(labButton).toHaveAttribute('aria-expanded', 'false');
+        await user.click(labButton);
+        expect(labButton).toHaveAttribute('aria-expanded', 'true');
+        for (const name of ['Choose a pattern', 'Shape the network', 'Shape the learning process']) {
+            expect(screen.getByRole('heading', { name })).toBeVisible();
         }
         expect(screen.getByText('Start from a preset')).toBeVisible();
+        expect(demand()).toMatchObject({needDecisionBoundary:false,needNeuronGrids:false});
 
-        await user.click(screen.getByRole('tab', {name:'Results'}));
-        const results = within(screen.getByRole('tablist', { name: 'Results views' }));
-        expect(results.getByRole('tab', { name: 'Prediction', selected: true })).toBeVisible();
-        expect(results.getByRole('tab', { name: 'Errors & confusion' })).toBeVisible();
-        await user.click(screen.getByRole('tab', {name:'Learning progress'}));
+        await user.click(screen.getByRole('tab', {name:'Numbers'}));
         await screen.findByText('Mock Loss Chart');
-        expect(screen.queryByText('Mock Boundary')).not.toBeInTheDocument();
-        expect(usePlaygroundStore.getState().demand.needDecisionBoundary).toBe(false);
-        await user.click(screen.getByRole('tab', {name:'Inspect'}));
+        for (const name of ['Learning progress', 'Prediction', 'Errors & confusion']) expect(screen.getByRole('heading', { name })).toBeVisible();
+        expect(await screen.findByText('Mock Confusion Matrix')).toBeVisible();
+        expect(demand()).toMatchObject({needDecisionBoundary:true,needConfusionMatrix:true,needNeuronGrids:false});
+
+        await user.click(screen.getByRole('tab', {name:'Under the hood'}));
         await screen.findByText('Mock Inspection');
-        expect(usePlaygroundStore.getState().demand).toMatchObject({needLayerStats:true,needActivationHistograms:false});
+        expect(demand()).toMatchObject({needLayerStats:true,needActivationHistograms:false});
         act(() => useLayoutStore.getState().setInspectTab('activations'));
-        expect(usePlaygroundStore.getState().demand.needActivationHistograms).toBe(true);
-        await user.click(screen.getByRole('button', { name: 'Share setup' }));
-        const exports = within(screen.getByRole('dialog', { name: 'Export / import' }));
-        await user.click(exports.getByRole('tab', { name: 'Code' }));
-        expect(await exports.findByText('Mock Code Export')).toBeVisible();
-        await user.click(exports.getByRole('button', { name: 'Close Export / import' }));
-        await user.click(screen.getByRole('button', {name:'Saved runs'}));
-        await screen.findByText('Mock Run History');
-        expect(usePlaygroundStore.getState().demand).toMatchObject({needDecisionBoundary:false,needNeuronGrids:false,needLayerStats:false,needActivationHistograms:false,needConfusionMatrix:false});
+        expect(demand().needActivationHistograms).toBe(true);
+        for (const [group, option, state] of [['Topology view mode', 'Activations', { graphView: 'activations' }], ['Edge filter', 'Show only strong edges', { edgeFilter: 'strong' }]] as const) {
+            const button = within(screen.getByRole('group', { name: group })).getByRole('button', { name: option });
+            await user.click(button);
+            expect(button).toHaveAttribute('aria-pressed', 'true');
+            expect(useLayoutStore.getState()).toMatchObject(state);
+        }
+
+        await user.click(screen.getByRole('button', { name: 'Share' }));
+        expect(await screen.findByText('Mock Code Export')).toBeVisible();
+        expect(await screen.findByText('Mock Config Panel')).toBeVisible();
+
+        await user.click(screen.getByRole('tab', {name:'Saved'}));
+        expect(await screen.findByText('Mock Run History')).toBeVisible();
+        expect(screen.getByRole('heading', {name:'Session checkpoints'})).toBeVisible();
+        expect(demand()).toMatchObject({needDecisionBoundary:false,needNeuronGrids:false,needLayerStats:false,needActivationHistograms:false,needConfusionMatrix:false});
+
+        await user.click(screen.getByRole('button', {name:'More'}));
+        await user.click(screen.getByRole('menuitem', {name:'Lessons'}));
+        expect(await screen.findByRole('combobox', {name:'Guided lesson'})).toBeVisible();
+        await user.click(screen.getByRole('button', {name:'Play'}));
+        expect(screen.getByText('Mock Topology Graph')).toBeVisible();
+        expect(useLayoutStore.getState()).toMatchObject({destination:'playground',lab:null});
     });
 
-    it('offers first-visit lessons after hydration and persists dismissal without starting training', async () => {
-        useExperimentMemoryStore.setState({hydrationStatus:'loading'});
-        const user = userEvent.setup(); render(<App />);
-        expect(screen.queryByRole('complementary', {name:'Getting started'})).not.toBeInTheDocument();
-        act(() => useExperimentMemoryStore.setState({hydrationStatus:'ready'}));
-        expect(screen.getByRole('complementary', {name:'Getting started'})).toBeInTheDocument();
-        const access = usePlaygroundStore.getState().access;
-        await user.click(screen.getByRole('button', {name:'Dismiss lesson suggestion'}));
-        expect(useLayoutStore.getState().lessonCueDismissed).toBe(true);
-        expect(usePlaygroundStore.getState().access).toBe(access);
-        expect(trainingMock.play).not.toHaveBeenCalled();
-        expect(trainingMock.reset).not.toHaveBeenCalled();
-    });
-
-    it('guards a shared draft on navigation and cancels all unsubmitted edits together', async () => {
+    it('guards a draft on every way out of Setup and cancels all unsubmitted edits together', async () => {
         const user = userEvent.setup(); render(<App />);
         const access = usePlaygroundStore.getState().access;
-        await user.click(screen.getByRole('tab', {name:'Setup'}));
+        await user.click(screen.getByRole('button', {name:'Lab'}));
         await user.clear(screen.getByLabelText('Samples')); await user.type(screen.getByLabelText('Samples'),'600');
-        await user.click(screen.getByRole('button', {name:'Training'}));
-        await user.click(screen.getByRole('tab', {name:'Network'}));
-        const dialog = screen.getByRole('alertdialog', {name:'Apply your setup changes?'});
-        await user.click(within(dialog).getByRole('button', {name:'Stay'}));
-        expect(useLayoutStore.getState().workspaceTab).toBe('setup');
-        await user.click(screen.getByRole('button', {name:'Data'}));
-        expect(screen.getByLabelText('Samples')).toHaveValue('600');
-        await user.click(screen.getByRole('tab', {name:'Network'}));
+        const exits = [
+            () => user.click(screen.getByRole('tab', {name:'Numbers'})),
+            () => user.click(screen.getByRole('button', {name:'Play'})),
+            () => user.click(screen.getByRole('button', {name:'Lab'})),
+            () => user.click(screen.getByRole('button', {name:'Close Lab'})),
+            () => user.click(screen.getByRole('button', {name:'Share'})),
+            async () => { await user.click(screen.getByRole('button', {name:'More'})); await user.click(screen.getByRole('menuitem', {name:'Lessons'})); },
+        ];
+        for (const leave of exits) {
+            await leave();
+            const dialog = screen.getByRole('alertdialog', {name:'Apply your setup changes?'});
+            await user.click(within(dialog).getByRole('button', {name:'Stay'}));
+            expect(useLayoutStore.getState()).toMatchObject({destination:'playground',lab:'setup'});
+            expect(screen.getByLabelText('Samples')).toHaveValue('600');
+        }
+        await user.click(screen.getByRole('button', {name:'Close Lab'}));
         await user.click(within(screen.getByRole('alertdialog')).getByRole('button', {name:'Discard changes'}));
-        expect(useLayoutStore.getState().workspaceTab).toBe('network');
+        expect(useLayoutStore.getState().lab).toBeNull();
         expect(usePlaygroundStore.getState().access).toBe(access);
         expect(trainingMock.reset).not.toHaveBeenCalled();
     });
 
-    it('mounts and requests only the focused mobile network region and restores desktop composition on resize', async () => {
+    it('shows the prediction above the network on a phone, and the Lab beside Play only where both fit', async () => {
         setViewportWidth(390);
         const user = userEvent.setup(); render(<App />);
         const access = usePlaygroundStore.getState().access;
-        const regions = screen.getByRole('tablist', {name:'Network regions'});
-        expect(screen.getByText('Mock Topology Graph')).toBeVisible();
-        expect(screen.queryByText('Mock Boundary')).not.toBeInTheDocument();
-        expect(usePlaygroundStore.getState().demand).toMatchObject({needNeuronGrids:true,needDecisionBoundary:false});
-        await user.click(within(regions).getByRole('tab',{name:'Prediction'}));
+        const order = () => screen.getByText('Mock Boundary').compareDocumentPosition(screen.getByText('Mock Topology Graph')) & Node.DOCUMENT_POSITION_FOLLOWING;
+        expect(order()).toBeTruthy();
+        expect(screen.queryByRole('heading', {name:'The dots'})).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', {name:'Lab'}));
         expect(screen.queryByText('Mock Topology Graph')).not.toBeInTheDocument();
-        expect(screen.getByText('Mock Boundary')).toBeVisible();
-        expect(usePlaygroundStore.getState().demand).toMatchObject({needNeuronGrids:false,needDecisionBoundary:true});
-        await user.click(within(regions).getByRole('tab',{name:'Data'}));
-        expect(screen.queryByText('Mock Boundary')).not.toBeInTheDocument();
-        expect(usePlaygroundStore.getState().demand).toMatchObject({needNeuronGrids:false,needDecisionBoundary:false});
+        expect(screen.getByRole('button', {name:'Play training'})).toBeVisible();
         act(() => setViewportWidth(1440));
         expect(await screen.findByText('Mock Topology Graph')).toBeVisible();
-        expect(screen.getByText('Mock Boundary')).toBeVisible();
+        expect(screen.getByRole('complementary', {name:'Lab'})).toBeVisible();
+        await user.click(screen.getByRole('button', {name:'Close Lab'}));
+        expect(screen.getByRole('heading', {name:'The dots'})).toBeVisible();
+        expect(order()).toBeFalsy();
         expect(usePlaygroundStore.getState().access).toBe(access);
         for (const command of Object.values(trainingMock)) expect(command).not.toHaveBeenCalled();
     });
 
-    it('preserves all scientific identities, checkpoints, saved records and URL across themes, guidance and navigation', async () => {
+    it('preserves all scientific identities, checkpoints, saved records and URL across themes and navigation', async () => {
         const user = userEvent.setup();
         const prepared = await makeAdvancedPrepared();
         const liveSignal = {...makeLiveSignal(), dataset:{...makeLiveSignal().dataset,datasetKey:prepared.identities.datasetKey}, objectiveKey:prepared.identities.objectiveKey};
@@ -340,15 +343,17 @@ describe('App shell integration', () => {
         usePlaygroundStore.setState({access:{status:'ready',prepared}});
         useTrainingStore.setState({status:'paused',pauseReason:'manual',trainedRecipe:prepared.document.recipe,trainedRecipeFingerprint:prepared.identities.recipeFingerprint,latestLiveSignal:liveSignal,latestEvaluation,checkpointTimeline:timeline});
         useExperimentMemoryStore.setState({records});
-        useLayoutStore.setState({codeExportTab:'numpy',lessonCueDismissed:true});
+        useLayoutStore.setState({codeExportTab:'numpy'});
         window.history.replaceState(null,'',encodeExperimentUrl(prepared.document));
         const hash = window.location.hash;
         render(<App />);
-        for (const preference of ['dark','light','system']) {
-            await user.selectOptions(screen.getByRole('combobox',{name:'Color theme'}),preference);
-            for (const workspaceTab of ['setup','network','results','inspect'] as const) {
-                act(() => useLayoutStore.getState().navigate('playground',workspaceTab));
-                for (const guidance of ['beginner','explore','lab'] as const) act(() => useLayoutStore.getState().setAudienceMode(guidance));
+        for (const preference of ['Dark','Light','System colors']) {
+            await user.click(screen.getByRole('button',{name:'More'}));
+            await user.click(screen.getByRole('menuitemradio',{name:preference}));
+            expect(screen.getByRole('menuitemradio',{name:preference})).toHaveAttribute('aria-checked','true');
+            await user.keyboard('{Escape}');
+            for (const lab of [null, ...LAB_SECTIONS]) {
+                act(() => { if (lab) useLayoutStore.getState().openLab(lab); else useLayoutStore.getState().closeLab(); });
                 const state = useTrainingStore.getState();
                 expect(state.latestLiveSignal).toBe(liveSignal); expect(state.latestEvaluation).toBe(latestEvaluation);
                 expect(state.checkpointTimeline).toBe(timeline); expect(state.trainedRecipe).toBe(prepared.document.recipe);

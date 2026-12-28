@@ -8,7 +8,6 @@ import { Tabs } from '../../atelier/ui.tsx';
 import type { InspectTab } from '../../../productShell/atelierTypes.ts';
 import './inspection.css';
 import { ConceptHelp } from '../../common/ConceptHelp.tsx';
-import type { GuidanceLevel } from '../../../productShell/audienceProfiles.ts';
 
 export interface InspectionPanelViewProps {
     readonly tab?: InspectTab;
@@ -17,13 +16,11 @@ export interface InspectionPanelViewProps {
     readonly onPause?: () => void;
     readonly model: InspectionPanelDisplayModel;
     readonly commands: InspectionPanelCommands;
-    readonly guidanceLevel: GuidanceLevel;
 }
 
 export const InspectionPanelView = memo(function InspectionPanelView({
     model,
     commands,
-    guidanceLevel,
     tab, onTabChange, running = false, onPause,
 }: InspectionPanelViewProps) {
     return (
@@ -229,7 +226,7 @@ export const InspectionPanelView = memo(function InspectionPanelView({
             {(tab === undefined || tab === 'gradients') && <div id={tab ? `inspection-panel-${tab}` : undefined} aria-labelledby={tab && onTabChange ? `inspection-panel-tab-${tab}` : undefined} role={tab ? 'tabpanel' : undefined} aria-label={tab ? 'Gradients' : undefined} className="inspection__gradient-grid"><section className="inspection__layer" aria-label="Slow-motion backprop preview">
                 <div className="inspection__layer-name inspection__layer-name--concept">
                     <span>Slow-Motion Backprop</span>
-                    <ConceptHelp conceptId="gradient" guidanceLevel={guidanceLevel} />
+                    <ConceptHelp conceptId="gradient" />
                 </div>
                 <button
                     type="button"
@@ -355,7 +352,7 @@ export const InspectionPanelView = memo(function InspectionPanelView({
                     </div>
                 ) : null}
             </section></div>}
-            <footer className="inspection__footer">Single-sample traces and local diagnostic views complement full-split evaluations in Results. Previews and probes do not update model weights.</footer>
+            <footer className="inspection__footer">Single-sample traces and local diagnostic views complement full-split evaluations in Numbers. Previews and probes do not update model weights.</footer>
         </div>
     );
 });

@@ -5,7 +5,6 @@ import { useTrainingStore, type ConfigChangeSource } from '../../store/useTraini
 import { getRecipeDrift } from '../../store/recipeIdentity.ts';
 import { selectScientificEvidence } from '../../store/evidenceSelectors.ts';
 import { ConceptHelp } from '../common/ConceptHelp.tsx';
-import { useAudienceGuidanceLevel } from '../../hooks/useAudienceGuidanceLevel.ts';
 
 function formatMetric(value: number | undefined): string {
     return value === undefined || !Number.isFinite(value) ? 'n/a' : value.toFixed(4);
@@ -152,7 +151,6 @@ function getRunStateCopy(args: {
 }
 
 export const CurrentRunCard = memo(function CurrentRunCard() {
-    const guidanceLevel = useAudienceGuidanceLevel();
     const currentRecipe = usePlaygroundStore((s) => (
         s.access.status === 'ready' ? s.access.prepared.document.recipe : null
     ));
@@ -234,7 +232,6 @@ export const CurrentRunCard = memo(function CurrentRunCard() {
                         <span>{`gap ${formatSignedMetric(evidence.generalizationGap ?? undefined)}`}</span>
                         <ConceptHelp
                             conceptId="data-loss"
-                            guidanceLevel={guidanceLevel}
                             className="concept-help--block"
                         />
                     </span>

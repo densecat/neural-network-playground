@@ -1,7 +1,6 @@
-export type Destination = 'playground' | 'saved-runs' | 'lessons';
-export type WorkspaceTab = 'setup' | 'network' | 'results' | 'inspect';
+export type Destination = 'playground' | 'lessons';
+export const LAB_SECTIONS = ['setup', 'numbers', 'hood', 'saved', 'code'] as const;
+export type LabSection = typeof LAB_SECTIONS[number];
 export type SetupTab = 'dataset' | 'network' | 'training';
-export type ResultsTab = 'boundary' | 'learning' | 'errors';
 export type InspectTab = 'trace' | 'activations' | 'gradients';
 export type ThemePreference = 'system' | 'light' | 'dark';
-export type UtilitySurface = 'exports' | 'checkpoints' | 'preferences' | 'help' | null;

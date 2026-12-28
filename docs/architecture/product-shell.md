@@ -1,39 +1,35 @@
 # Signal Atelier product shell
 
 NN·FORGE has one experiment document and one training runtime. `AtelierShell`
-presents Playground, Saved runs, and Lessons. New visitors arrive at
-Playground → Network with a paused default experiment and an optional lesson
-invitation. See [state ownership](state-ownership.md) and the
+shows Play, and the Lab beside it or in its place. New visitors arrive at
+Play with a paused starting experiment. See [state ownership](state-ownership.md) and the
 [design contract](signal-atelier-design.md).
 
-## Navigation and guidance
+## Navigation
 
-| Destination | Views |
+| Place | Holds |
 |---|---|
-| Playground | Setup, Network, Results, Inspect |
-| Setup | Dataset, Network, Training |
-| Results | Boundary, Learning progress, Errors |
-| Inspect | Trace, Activations, Gradients |
-| Saved runs | Local records and explicit two-record comparison |
-| Lessons | Ten-lesson library and the active guided journey |
+| Play | The dots, the network, what it believes, neuron details, the play bar |
+| Lab → Setup | One form: data, network, training |
+| Lab → Numbers | Exact metrics, learning chart, prediction controls, errors and confusion, current run |
+| Lab → Under the hood | Network drawing options, Trace, Activations, Gradients |
+| Lab → Saved | Session checkpoints, saved runs, two-run comparison |
+| Lab → Code | Setup export, import and link; generated code |
+| Share (top bar) | Opens Lab → Code |
+| ⋯ menu | Lessons, Shortcuts and help, theme |
 
-The utility menu opens Export/import, Session checkpoints, Guidance, or
-Shortcuts and help. One utility dialog owns focus at a time. Escape closes the
-innermost dismissible surface; closing restores focus to its trigger. The
-worker-recovery overlay remains a separate blocking recovery state.
-
-Guidance More, Standard, and Compact map to the retained Beginner, Explore, and
-Lab explanation densities. Guidance never hides a feature. Native finite-choice
-selects, keyboard tablists, persistent inline errors, and visible focus are shared
-across destinations. Navigation never starts, pauses, or resets the experiment.
+One dialog owns focus at a time. Escape closes the innermost dismissible
+surface; closing restores focus to its trigger. The worker-recovery overlay
+remains a separate blocking recovery state. Navigation never starts, pauses, or
+resets the experiment.
 
 ## Local preferences and compatibility
 
-`useLayoutStore` stores navigation, code format, guidance, and lesson invitation
-preferences under `nn-playground-layout-v2`. It reads and migrates the old
-`nn-playground-layout` key without deleting it. Old Build selections map into
-Setup; Run evidence maps into Results, Inspect, or Saved runs. Old configuration and code
-selections create a session-only export request consumed by the shell.
+`useLayoutStore` stores the destination, open Lab section, Setup part, Inspect tab
+and code format under `nn-playground-layout-v2`. Navigation stored by 2.0 is
+translated on read: Setup and Inspect open their Lab section, Learning progress
+and Errors open Numbers, Saved runs opens Saved, and Network and Prediction open
+Play. The older `nn-playground-layout` key is read and never deleted.
 
 Deprecated layout names are accepted only by the migration reader. Live layout
 state and explanation actions use the current destination and tab interfaces. The V2 experiment fragment remains exclusively a shareable experiment
@@ -50,7 +46,7 @@ worker or changing evidence identity.
 
 ## One recipe draft and one configuration transaction
 
-`App` owns `useRecipeDraft`. Dataset, Network, and Training edit one candidate,
+`App` owns `useRecipeDraft`. The Setup form edits one candidate,
 including raw incomplete numeric text. Whole-candidate validation uses canonical
 schema limits. Invalid combinations have field and cross-field errors; values
 are never silently clamped. Apply is unavailable while unchanged, invalid, or
@@ -76,7 +72,7 @@ controllers. The shell receives display content and commands. Expensive plots
 mount only while visible; navigating away does not dispose of the runtime.
 
 ```text
-active destination + workspace tab + task + compact network region
+active destination + Lab section + task + whether Play is on screen
     → App derives VisualizationDemand
     → usePlaygroundStore delivery cache
     → useTraining sends demand
@@ -84,12 +80,11 @@ active destination + workspace tab + task + compact network region
 ```
 
 App is the sole production demand writer. Inspection never writes demand on
-mount. On a compact viewport, Data, Network, and Prediction region tabs mount
-only the chosen region; hidden neurons do not request activation grids. A hidden
+mount. Where the Lab takes the place of Play, neurons do not request activation
+grids. A hidden
 inspector cannot keep those requests alive. Each plotted artifact retains its
 own recipe, generation, revision, and step provenance.
 
-Both graph renderers share geometry, selection, filters, and scientific colors.
 Graph-local pan/zoom and scrolling preserve target size for the largest networks.
 Structural summaries and keyboard neuron buttons provide access beyond Canvas.
 Selecting or closing an inspector restores the relevant selection focus.
@@ -121,8 +116,7 @@ use a side panel; compact lessons leave the target control reachable.
 
 `concepts/conceptCatalog.ts` is the React-free vocabulary authority. The nine
 concepts are available through Shortcuts and help; contextual help and training
-explanations reuse them. Optional extended definitions/examples follow Guidance.
-Do not duplicate scientific definitions in new tooltips or onboarding copy.
+explanations reuse them. Do not duplicate scientific definitions in new tooltips or onboarding copy.
 
 ## Loading and maintained boundaries
 

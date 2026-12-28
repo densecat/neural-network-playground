@@ -1,21 +1,22 @@
 import { expect, test } from '@playwright/test';
-import { ready, workspace } from './atelier-helpers';
+import { lab, menu, play, ready, setTheme } from './atelier-helpers';
 
 for (const width of [1440, 1280, 390]) {
     test(`active lesson aligns with the workspace at ${width}px in both themes`, async ({ page }) => {
         await page.setViewportSize({ width, height: 1024 });
         await page.goto('./');
         await ready(page);
-        await page.getByRole('button', { name: 'Lessons', exact: true }).click();
+        await menu(page, 'Lessons');
         if (width < 900) {
             await page.getByRole('combobox', { name: 'Guided lesson', exact: true }).selectOption({ label: 'Circle With One Hidden Layer' });
         } else await page.locator('.lesson-list').getByRole('button', { name: /Circle With One Hidden Layer/ }).click();
         await page.getByRole('button', { name: 'Start lesson and reset', exact: true }).click();
         await ready(page);
-        for (const theme of ['light', 'dark']) {
-            await page.getByLabel('Color theme').selectOption(theme);
-            for (const tab of ['Setup', 'Network'] as const) {
-                await workspace(page, tab);
+        for (const theme of ['light', 'dark'] as const) {
+            await setTheme(page, theme);
+            for (const screen of ['Lab', 'Play'] as const) {
+                if (screen === 'Lab') await lab(page, 'Setup');
+                else await play(page);
                 const guide = page.getByRole('complementary', { name: 'Guided lesson mode' });
                 await expect(guide).toBeVisible();
                 const [lessonBox, workspaceBox] = await Promise.all([

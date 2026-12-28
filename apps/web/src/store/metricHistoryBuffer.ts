@@ -28,6 +28,8 @@ export interface MetricHistoryVersions {
 export interface MetricHistorySnapshot extends MetricHistoryVersions {
     readonly trendHistory: readonly TrainingTrendPoint[];
     readonly evaluationHistory: readonly EvaluationPoint[];
+    /** The first evaluation since the last reset, kept after the rolling history drops it. */
+    readonly firstEvaluation: EvaluationPoint | undefined;
 }
 
 export interface PreparedMetricHistoryReplacement {
@@ -174,6 +176,7 @@ class PackedEvaluationStorage {
     private readonly materialized: Array<EvaluationPoint | undefined>;
     private readonly retainedEvaluationFingerprints = new Map<number, string>();
     private highestEvaluationId = 0;
+    first: EvaluationPoint | undefined;
     private start = 0;
     private count = 0;
 
@@ -240,6 +243,7 @@ class PackedEvaluationStorage {
         this.regularizationPenalty[index] = point.objective.regularizationPenalty;
         this.trainTotalObjective[index] = point.objective.trainTotalObjective;
         this.materialized[index] = deepFreeze(point) as EvaluationPoint;
+        this.first ??= this.materialized[index];
         if (evicted !== undefined) {
             this.retainedEvaluationFingerprints.delete(evicted.evaluationId);
         }
@@ -263,6 +267,7 @@ class PackedEvaluationStorage {
         this.count = 0;
         this.retainedEvaluationFingerprints.clear();
         this.highestEvaluationId = 0;
+        this.first = undefined;
         this.datasetKey.fill('');
         this.objectiveKey.fill('');
         this.trainConfusionJson.fill(null);
@@ -366,6 +371,7 @@ export class MetricHistoryBuffer {
         this.cachedSnapshot = Object.freeze({
             trendHistory: this.trends.read(),
             evaluationHistory: this.evaluations.read(),
+            firstEvaluation: this.evaluations.first,
             trendVersion: this.trendVersion,
             evaluationVersion: this.evaluationVersion,
         });

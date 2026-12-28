@@ -1,43 +1,45 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ready, workspace } from './atelier-helpers';
+import { lab, ready, transport } from './atelier-helpers';
 
 const DATASETS = ['Circle', 'XOR', 'Gaussian', 'Spiral', 'Moons', 'Checker', 'Rings', 'Heart', 'Three-Class', 'Plane', 'Multi-Gauss'];
-const SECTIONS = ['Data', 'Inputs & layers', 'Training'];
+const PARTS = ['dataset', 'network', 'training'];
 
 const setup = (page: Page) => page.getByRole('region', { name: 'Experiment setup' });
 const footer = (page: Page) => page.locator('.atelier-setup-footer');
 const apply = (page: Page) => page.getByRole('button', { name: 'Apply changes', exact: true });
-const section = (page: Page, name: string) =>
-    page.getByRole('navigation', { name: 'Setup sections' }).getByRole('button', { name, exact: true }).click();
 
 async function openSetup(page: Page, width: number, height: number): Promise<void> {
     await page.setViewportSize({ width, height });
     await page.goto('./');
     await ready(page);
-    await workspace(page, 'Setup');
+    await lab(page, 'Setup');
 }
 
 async function expectFullyInView(page: Page): Promise<void> {
     await expect(apply(page)).toBeInViewport({ ratio: 1 });
+    // In the viewport is not enough: the play bar must not cover it.
+    expect(await apply(page).evaluate((button) => {
+        const box = button.getBoundingClientRect();
+        return [box.top + 2, box.bottom - 2].every((y) => button.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+    })).toBe(true);
 }
 
-test('Apply is fully in view after choosing any dataset, in every Setup section', async ({ page }) => {
-    await openSetup(page, 1440, 900);
+for (const [width, height] of [[1440, 900], [1024, 900], [768, 1024]]) test(`Apply is fully in view after choosing any dataset, in every part of the form at ${width}px`, async ({ page }) => {
+    await openSetup(page, width, height);
     for (const name of DATASETS) {
-        await section(page, 'Data');
         const tile = setup(page).locator('.atelier-datasets').getByRole('button', { name, exact: true });
         await tile.click();
         await expect(tile).toHaveAttribute('aria-pressed', 'true');
         await expectFullyInView(page);
-        for (const other of SECTIONS.slice(1)) {
-            await section(page, other);
+        for (const part of PARTS) {
+            await page.locator(`#setup-${part}`).evaluate((element) => element.scrollIntoView({ block: 'start' }));
             await expectFullyInView(page);
         }
     }
 });
 
-test('the dataset grid, preview and main fields fit on one desktop screen', async ({ page }) => {
-    await openSetup(page, 1440, 900);
+test('the dataset grid, preview and main fields fit on one screen', async ({ page }) => {
+    await openSetup(page, 1024, 900);
     const parts = [
         page.locator('.atelier-datasets'),
         page.locator('.atelier-selected-preview'),
@@ -46,8 +48,9 @@ test('the dataset grid, preview and main fields fit on one desktop screen', asyn
     ];
     const boxes = await Promise.all(parts.map(async (part) => (await part.boundingBox())!));
     const bar = (await footer(page).boundingBox())!;
+    const playBar = (await transport(page).boundingBox())!;
     const span = Math.max(...boxes.map((b) => b.y + b.height)) - Math.min(...boxes.map((b) => b.y));
-    expect(span).toBeLessThanOrEqual(900 - bar.height);
+    expect(span).toBeLessThanOrEqual(900 - bar.height - playBar.height);
     const [, preview, samples] = boxes;
     expect(samples.x).toBeGreaterThanOrEqual(preview.x + preview.width);
     expect(samples.y).toBeLessThan(preview.y + preview.height);
@@ -67,11 +70,11 @@ test('the dataset grid, preview and main fields fit on one desktop screen', asyn
 });
 
 test('the fields keep the full width while the preview is unavailable', async ({ page }) => {
-    await openSetup(page, 1440, 900);
+    await openSetup(page, 1024, 900);
     await page.getByLabel('Noise (%)', { exact: true }).fill('101');
     await expect(page.locator('.atelier-selected-preview')).toHaveCount(0);
     const [fields, heading] = await Promise.all([
-        setup(page).locator('.atelier-form-grid').boundingBox(),
+        setup(page).locator('#setup-dataset .atelier-form-grid').boundingBox(),
         setup(page).getByRole('heading', { name: 'Circle', exact: true }).boundingBox(),
     ]);
     expect(fields!.width).toBeGreaterThanOrEqual(400);
@@ -115,33 +118,27 @@ for (const [width, height] of [[1440, 900], [768, 1024]]) {
         await expect(footer(page)).toHaveCSS('position', 'sticky');
         // Open everything optional so each section has all of its controls.
         await page.getByText('Start from a preset', { exact: true }).click();
-        await section(page, 'Training');
         await page.getByLabel('Optimizer').selectOption('adam');
         await page.getByLabel('Schedule').selectOption('cosine');
         await page.getByLabel('Penalty').selectOption('l2');
         await page.getByLabel('Clipping').selectOption('global-norm');
-        const first = page.getByRole('navigation', { name: 'Setup sections' }).getByRole('button', { name: 'Data', exact: true });
-        for (const name of SECTIONS) {
-            await section(page, name);
-            await page.evaluate(() => window.scrollTo(0, 0));
-            await first.focus();
-            expect(await tabThrough(page, 'Tab')).toBeGreaterThan(10);
-            await apply(page).focus();
-            expect(await tabThrough(page, 'Shift+Tab')).toBeGreaterThan(10);
-        }
+        await setup(page).getByText('Start from a preset', { exact: true }).focus();
+        expect(await tabThrough(page, 'Tab')).toBeGreaterThan(40);
+        await apply(page).focus();
+        expect(await tabThrough(page, 'Shift+Tab')).toBeGreaterThan(40);
     });
 }
 
 test('a slow click on a control partly under the footer still lands', async ({ page }) => {
-    await openSetup(page, 1440, 900);
+    await openSetup(page, 1024, 900);
     await page.getByText('Start from a preset', { exact: true }).click();
-    const preset = page.getByRole('group', { name: 'Recipe presets' }).getByRole('button', { name: /^Feature Engineering Helps/ });
+    const preset = page.getByRole('group', { name: 'Recipe presets' }).getByRole('button').last();
     // Size the window so the bar covers almost half of the button.
     const button = (await preset.boundingBox())!;
     const bar = (await footer(page).boundingBox())!;
-    const height = Math.round(button.y + button.height * 0.56 + bar.height);
+    const height = Math.round(button.y + button.height * 0.56 + 900 - bar.y);
     expect(height).toBeGreaterThan(600);
-    await page.setViewportSize({ width: 1440, height });
+    await page.setViewportSize({ width: 1024, height });
     await expect.poll(async () => {
         const [a, b] = [(await preset.boundingBox())!, (await footer(page).boundingBox())!];
         return a.y + a.height - b.y;
@@ -175,7 +172,10 @@ test('the sticky footer is an opaque, bordered bar, including in forced colors',
         await expect(footer(page)).toHaveCSS('border-top-style', 'solid');
         await expect(footer(page)).toHaveCSS('border-top-width', '1px');
         const bar = (await footer(page).boundingBox())!;
-        expect(bar.y + bar.height).toBeCloseTo(900, 0);
+        // Beside Play the Lab scrolls on its own, so the footer sits at its bottom edge.
+        const panel = (await page.getByRole('complementary', { name: 'Lab' }).boundingBox())!;
+        expect(Math.abs(bar.y + bar.height - panel.y - panel.height)).toBeLessThanOrEqual(1.5);
+        expect(bar.y + bar.height).toBeLessThanOrEqual((await transport(page).boundingBox())!.y);
         const look = await footer(page).evaluate((element) => {
             const style = getComputedStyle(element);
             const box = element.getBoundingClientRect();
@@ -219,9 +219,6 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     test(`Setup does not overflow the page at ${width}px`, async ({ page }) => {
         await openSetup(page, width, 900);
         await page.getByRole('button', { name: 'XOR', exact: true }).click();
-        for (const name of SECTIONS) {
-            await section(page, name);
-            expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
-        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     });
 }

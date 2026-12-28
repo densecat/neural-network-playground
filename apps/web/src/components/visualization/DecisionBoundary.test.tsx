@@ -299,7 +299,7 @@ describe('DecisionBoundary', () => {
         expect(screen.queryByText('Positive')).not.toBeInTheDocument();
     });
 
-    it('renders bounded multiclass boundary data with a text confidence summary', () => {
+    it('renders bounded multiclass boundary data and describes its confidence', () => {
         usePlaygroundStore.setState({
             access: { status: 'ready', prepared: MULTICLASS_PREPARED },
         });
@@ -335,11 +335,9 @@ describe('DecisionBoundary', () => {
         const descriptionId = canvas.getAttribute('aria-describedby');
 
         expect(screen.queryByText('Binary decision boundary unavailable')).not.toBeInTheDocument();
-        expect(screen.getByText('Class 0')).toBeInTheDocument();
-        expect(screen.getByText('Class 1')).toBeInTheDocument();
-        expect(screen.getByText('Class 2')).toBeInTheDocument();
-        expect(screen.getByText(/Dominant class: Class 2/i)).toBeInTheDocument();
-        expect(screen.getByText(/Average confidence: 71%/i)).toBeInTheDocument();
+        expect(screen.getByText('Blue')).toBeInTheDocument();
+        expect(screen.getByText('Orange')).toBeInTheDocument();
+        expect(screen.getByText('Green')).toBeInTheDocument();
         expect(document.getElementById(descriptionId ?? '')).toHaveTextContent(/25% of cells are below 60% confidence/i);
         expect(drawImage).toHaveBeenCalledTimes(1);
     });

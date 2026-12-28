@@ -1,0 +1,99 @@
+/* One screen: header, question, Play (with the Lab beside it), and the play bar at the bottom.
+   The bar and the Lab only stick where there is height to spare; see data-short-viewport. */
+.atelier {display:flex;flex-direction:column}
+.atelier-main {flex:1;width:100%;display:flex;flex-direction:column;box-sizing:border-box}
+.atelier-workspace-layout,.atelier-workspace {flex:1;min-width:0;display:flex;flex-direction:column}
+.atelier-workspace {gap:24px}
+.play-bar {position:sticky;bottom:0;z-index:20;display:grid;grid-template-columns:auto auto minmax(80px,1fr) 180px;align-items:center;gap:8px 32px;
+  padding:10px max(32px,calc((100vw - 1440px)/2 + 32px)) max(10px,env(safe-area-inset-bottom));background:var(--bg-secondary);border-top:1px solid var(--border-color)}
+.atelier[data-short-viewport] .play-bar {position:static}
+@media (max-height:600px) {.play-bar {position:static}}
+.play-bar-buttons {display:flex;align-items:center;gap:8px}
+.atelier .play-bar .play-button {display:grid;place-items:center;width:56px;height:56px;padding:0;border-radius:50%}
+.play-bar select {min-height:44px;padding:8px;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:3px}
+/* Focus and scrolling to a part must clear the sticky bar. */
+@media (min-height:601px) {html {scroll-padding-bottom:calc(var(--play-bar-height,77px) + 20px)}}
+/* Every value has a fixed width, so training never moves a neighbour. */
+.play-score {display:flex;flex-direction:column-reverse;margin:0;width:200px}
+.play-score dd {margin:0;font-size:32px;line-height:36px;font-weight:650;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.play-score dt,.play-curve figcaption,.play-progress {font-size:14px;line-height:20px;color:var(--text-secondary)}
+.play-curve {margin:0;min-width:0;white-space:nowrap}
+.play-curve svg {display:block;width:100%;height:36px}
+.play-progress {text-align:right;font-variant-numeric:tabular-nums}
+.play-progress p {margin:0;min-height:20px}
+/* Digits still read left to right; starting the box at its right edge keeps it in place as the number grows. */
+.play-progress strong {display:inline-block;direction:rtl;color:var(--text-primary)}
+
+.atelier-network {flex:1;display:grid;gap:16px 32px;min-width:0}
+.atelier-network>section {min-width:0}
+.atelier-network h2 {font-size:16px;line-height:24px;font-weight:600;margin:0 0 8px}
+.atelier-network[data-layout="wide"] {grid-template-columns:220px minmax(0,1fr) minmax(260px,340px);align-items:center}
+.atelier-network[data-layout="wide"] .atelier-network-model {align-self:stretch}
+.atelier-network[data-layout="stacked"] {grid-template-columns:minmax(0,1fr) minmax(220px,32%);grid-template-rows:minmax(0,1fr);align-items:center;column-gap:24px}
+.atelier-network[data-layout="stacked"] .atelier-network-model {align-self:stretch}
+.atelier-network[data-layout="stacked"] .atelier-neuron-detail {grid-column:1/-1}
+.atelier-network[data-layout="stacked"] .precision-selection-details {grid-template-columns:repeat(2,minmax(0,1fr))}
+.atelier-network[data-layout="stacked"] .precision-selection-details>:is(header,.precision-selection-basis) {grid-column:1/-1}
+/* Play names the colors next to the pictures, so nothing covers a dot. */
+.atelier-network .decision-boundary__legend {display:none}
+.play-title {display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px}
+.play-title .atelier-class-legend {margin:0;line-height:24px}
+.atelier-network[data-layout="compact"] {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px}
+.atelier-network[data-layout="compact"] .decision-boundary {max-width:min(100%,clamp(200px,25.5vh,320px));margin:0 auto}
+.atelier-neuron-detail {max-width:100%;scroll-margin-bottom:120px}
+.atelier-network[data-layout="wide"] .atelier-neuron-detail {height:0;min-height:100%;overflow:auto}
+.atelier-neuron-detail .precision-selection-details {display:grid;gap:12px;font-size:14px}
+.atelier-neuron-detail header {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center}
+.atelier-neuron-detail .atelier-neuron-map {width:min(100%,180px)}
+.atelier-neuron-detail dl {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:0}
+.atelier-neuron-detail dl>div,.atelier-neuron-detail li {display:flex;justify-content:space-between;gap:12px}
+.atelier-neuron-detail ul {list-style:none;margin:0;padding:0}
+
+.lab {position:relative;border:1px solid var(--border-color);border-radius:4px;min-width:0;background:var(--bg-primary)}
+.lab-head {position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:8px;padding:0 8px 0 20px;background:var(--bg-primary);border-bottom:1px solid var(--border-color)}
+.lab-head .atelier-tabs {flex:1;min-width:0;gap:20px;margin:0;border:0}
+.lab-head .atelier-tabs button {font-size:14px;min-height:52px}
+.atelier .lab-head .atelier-icon-button {border-color:transparent}
+.lab-section {padding:20px;min-width:0}
+/* A focused control must clear the sticky section tabs, whether the page or the Lab scrolls. Safari ignores
+   scroll-margin for a control that is already in view, so this has to be padding on the scroller. */
+html:has(.atelier[data-lab]),.lab {scroll-padding-top:80px}
+.lab-section>h2,.network-view h2 {font-size:18px;font-weight:600;margin:32px 0 12px}
+.lab-section>h2:first-child,.network-view h2 {margin-top:0}
+.network-view {margin-bottom:32px;font-size:14px}
+.network-view p {color:var(--text-secondary);line-height:1.6;margin-bottom:12px}
+.toggle-group {display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.lab-section .atelier-metrics {grid-template-columns:repeat(auto-fit,minmax(170px,1fr));border:0;margin:0;padding:0}
+
+/* From 1200px the Lab sits beside Play and scrolls on its own, so the network stays in view. */
+@container atelier (min-width:1200px) {
+  .atelier[data-lab]:not(:has([data-guided])) .atelier-workspace {display:grid;grid-template-columns:minmax(0,1fr) 480px;align-items:stretch}
+  .atelier[data-lab]:not(:has([data-guided]),[data-short-viewport]) .lab {height:0;min-height:100%;box-sizing:border-box;overflow:auto}
+}
+@container atelier (max-width:759px) {
+  .atelier-workspace {gap:8px}
+  .atelier-header nav {gap:0}
+  .atelier .atelier-header-end button {padding:8px 10px}
+  .play-title {width:max-content;max-width:100%;margin:0 auto}
+  .play-title h2 {margin-bottom:4px}
+  .lab {border:0}
+  .lab-head {padding:0}.lab-head .atelier-tabs {gap:4px}.lab-head .atelier-tabs button {font-size:13px}
+  .lab-section {padding:16px 0}
+}
+/* The play bar follows data-bar, not a container query: Safari measures containers without document zoom. */
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-bar {grid-template-columns:auto minmax(0,1fr);gap:4px 16px;padding:8px 16px max(8px,env(safe-area-inset-bottom))}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-bar-buttons {gap:4px}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-bar select {width:62px}
+/* Buttons and progress share the first row; the score and the curve share the second. */
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-bar {grid-template-columns:repeat(4,auto) minmax(0,1fr)}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-bar-buttons {grid-column:1/5;grid-row:1}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-progress {grid-column:5;grid-row:1;font-size:12px}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-score {grid-column:1/4;grid-row:2}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-curve {grid-column:4/-1;grid-row:2}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-progress p[role=status] {line-height:16px;max-height:32px;overflow:hidden}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-score {width:176px}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-score dd {font-size:26px;line-height:30px}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-bar :is(.play-score dt,.play-curve figcaption) {font-size:12px;line-height:18px}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-curve svg {height:30px}
+.atelier[data-bar="tiny"] .play-progress {grid-column:1/-1;grid-row:3;display:flex;justify-content:space-between}
+.atelier[data-bar="tablet"] .play-bar {gap:8px 16px;padding-inline:16px;grid-template-columns:auto auto minmax(60px,1fr) 130px}

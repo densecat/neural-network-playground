@@ -1,9 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { ExperimentRunRecordV2 } from '../../packages/shared/src/experimentMemory';
-import { applyDataset, expectEvidence, identity, learning, ready, transport } from './atelier-helpers';
+import { applyDataset, expectEvidence, identity, lab, learning, ready, transport } from './atelier-helpers';
 
-const setupSection = (page: Page, name: string) => page.getByRole('navigation', { name: 'Setup sections' }).getByRole('button', { name, exact: true });
 const runName = (page: Page) => page.getByRole('textbox', { name: 'Run name', exact: true });
 const savedRun = (page: Page, title: string) => page.getByRole('article', { name: title, exact: true });
 
@@ -42,16 +41,14 @@ test('saved evaluation CSV matches the complete saved history after further trai
     await stepWithEvidence(page, 1);
     await stepWithEvidence(page, 2);
     const original = await identity(page);
-    const saveRun = page.getByRole('button', { name: 'Save run…', exact: true });
-    await saveRun.press('Enter');
-    await expect(runName(page)).toBeFocused();
+    await lab(page, 'Saved');
     await save(page, 'CSV reference');
     expect(await identity(page)).toEqual(original);
 
     await learning(page);
     await stepWithEvidence(page, 3);
     const later = await identity(page);
-    await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+    await lab(page, 'Saved');
     const actions = await openActions(page, 'CSV reference');
     const json = await downloadFile(page, actions.getByRole('button', { name: 'Download evidence for CSV reference', exact: true }));
     const csv = await downloadFile(page, actions.getByRole('button', { name: 'Download evaluation CSV', exact: true }));
@@ -81,19 +78,18 @@ test('saved evaluation CSV matches the complete saved history after further trai
 
 test('a saved variation stages the baseline recipe and compares evaluated results after Apply', async ({ page }) => {
     await applyDataset(page, 'XOR');
-    await setupSection(page, 'Training').click();
     const learningRate = page.getByRole('textbox', { name: 'Learning rate', exact: true });
     const baselineRate = await learningRate.inputValue();
     await learning(page);
     await stepWithEvidence(page, 1);
-    await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+    await lab(page, 'Saved');
     await save(page, 'Baseline XOR');
 
     await applyDataset(page, 'Plane');
     await learning(page);
     await stepWithEvidence(page, 1);
     const previous = await identity(page);
-    await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+    await lab(page, 'Saved');
     const baselineActions = await openActions(page, 'Baseline XOR');
     const evidenceButton = baselineActions.getByRole('button', { name: 'Download evidence for Baseline XOR', exact: true });
     const baselineEvidence = await downloadFile(page, evidenceButton);
@@ -109,7 +105,7 @@ test('a saved variation stages the baseline recipe and compares evaluated result
     await ready(page);
     await learning(page);
     await stepWithEvidence(page, 1);
-    await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+    await lab(page, 'Saved');
     await save(page, 'Faster XOR');
     await expect(savedRun(page, 'Baseline XOR')).toBeVisible();
     await page.getByRole('button', { name: 'Compare with baseline', exact: true }).click();
@@ -128,7 +124,7 @@ test('a saved variation stages the baseline recipe and compares evaluated result
     await applyDataset(page, 'Plane');
     await learning(page);
     await stepWithEvidence(page, 1);
-    await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+    await lab(page, 'Saved');
     await save(page, 'Plane variation');
     await page.getByRole('button', { name: 'Compare with baseline', exact: true }).click();
     await expect(heading).toBeFocused();

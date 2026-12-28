@@ -7,7 +7,6 @@ import { EmptyState } from '../common/EmptyState.tsx';
 import { Tooltip } from '../common/Tooltip.tsx';
 import { ConceptHelp } from '../common/ConceptHelp.tsx';
 import { readPlotPalette, useThemeStore } from '../../store/theme.ts';
-import { useAudienceGuidanceLevel } from '../../hooks/useAudienceGuidanceLevel.ts';
 
 type ChartTab = 'loss' | 'accuracy';
 export function deriveLossChartViewport(width: number) {
@@ -141,7 +140,6 @@ function isPlateau(evaluations: readonly EvaluationPoint[]): boolean {
 
 export const LossChart = memo(function LossChart() {
     const theme = useThemeStore((state) => state.resolved);
-    const guidanceLevel = useAudienceGuidanceLevel();
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const trainingTrendVersion = useTrainingStore((state) => state.trainingTrendVersion);
@@ -278,7 +276,6 @@ export const LossChart = memo(function LossChart() {
                             <span>Training objective</span>
                             <ConceptHelp
                                 conceptId="training-objective"
-                                guidanceLevel={guidanceLevel}
                                 className="concept-help--end"
                             />
                         </span>

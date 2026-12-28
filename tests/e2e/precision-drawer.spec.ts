@@ -4,18 +4,18 @@ import { identity, ready } from './atelier-helpers';
 
 test.use({ hasTouch: true, isMobile: true });
 
-test('utility dialogs remain reachable beneath the modal layer with a wrapping header', async ({ page }, info) => {
+test('menu, help dialog and Lab close button remain reachable beneath the modal layer with a wrapping header', async ({ page }, info) => {
     for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 844 });
         await page.goto('./');
         await ready(page);
         await page.evaluate(async () => { await document.fonts.ready; });
         const before = await identity(page);
-        for (const [surface, title] of [['Export / import', 'Export / import'], ['Session checkpoints', 'Session checkpoints'], ['Guidance', 'Guidance'], ['Shortcuts & help', 'Shortcuts & help']]) {
-            const trigger = page.getByRole('button', { name: 'Utilities', exact: true });
+        for (const title of ['Shortcuts & help', 'Lab']) {
+            const trigger = page.getByRole('button', { name: title === 'Lab' ? 'Lab' : 'More', exact: true });
             await trigger.tap();
-            await page.getByRole('menuitem', { name: surface, exact: true }).tap();
-            const dialog = page.getByRole('dialog', { name: title, exact: true });
+            if (title !== 'Lab') await page.getByRole('menuitem', { name: title, exact: true }).tap();
+            const dialog = title === 'Lab' ? page.getByRole('complementary', { name: 'Lab', exact: true }) : page.getByRole('dialog', { name: title, exact: true });
             const close = dialog.getByRole('button', { name: `Close ${title}`, exact: true });
             await expect(close).toBeInViewport();
             const hit = await close.evaluate((element) => {
@@ -24,7 +24,7 @@ test('utility dialogs remain reachable beneath the modal layer with a wrapping h
                 return { box: box.toJSON(), recipient: recipient?.outerHTML,
                     reachesTarget: recipient !== null && element.contains(recipient) };
             });
-            await info.attach(`dialog-hit-${width}-${surface.replaceAll('/', '-')}`, {
+            await info.attach(`dialog-hit-${width}-${title}`, {
                 body: Buffer.from(JSON.stringify(hit, null, 2)), contentType: 'application/json',
             });
             expect(hit.reachesTarget, `close control is covered by ${hit.recipient}`).toBe(true);

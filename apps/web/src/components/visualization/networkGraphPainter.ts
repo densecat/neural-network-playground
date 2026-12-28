@@ -60,7 +60,7 @@ export interface NodeGeometry {
 export function deriveNodeGeometry(availableHeight: number, largestLayer: number): NodeGeometry {
     const count = Number.isFinite(largestLayer) ? Math.max(1, Math.floor(largestLayer)) : 1;
     const height = Number.isFinite(availableHeight) ? Math.max(160, availableHeight) : 160;
-    const size = Math.max(56, Math.min(72, Math.floor((height - 56 - (count - 1) * 8) / count)));
+    const size = Math.max(56, Math.min(96, Math.floor((height - 56 - (count - 1) * 8) / count)));
     return { width: size, height: size, cornerRadius: 3, hitPadding: 2 };
 }
 
@@ -80,16 +80,16 @@ type PainterPalette = typeof DEFAULT_PALETTE;
 
 export function nodeColor(value: number): string {
     const abs = Math.min(Math.abs(value), 2) / 2;
-    if (value >= 0) return `rgba(244, 99, 48, ${0.4 + abs * 0.6})`;
-    return `rgba(59, 130, 246, ${0.4 + abs * 0.6})`;
+    if (value >= 0) return `rgba(223, 99, 59, ${0.4 + abs * 0.6})`;
+    return `rgba(57, 132, 189, ${0.4 + abs * 0.6})`;
 }
 
 export function edgeColor(weight: number, isHovered: boolean): string {
     const abs = Math.min(Math.abs(weight), 3) / 3;
     const baseAlpha = 0.2 + abs * 0.6;
     const alpha = isHovered ? 1 : baseAlpha * 0.7 + 0.3 * baseAlpha; // emphasise on hover
-    if (weight > 0) return `rgba(244, 99, 48, ${alpha.toFixed(3)})`;
-    return `rgba(59, 130, 246, ${alpha.toFixed(3)})`;
+    if (weight > 0) return `rgba(223, 99, 59, ${alpha.toFixed(3)})`;
+    return `rgba(57, 132, 189, ${alpha.toFixed(3)})`;
 }
 
 function edgeWidth(weight: number, isHovered: boolean): number {
@@ -101,8 +101,8 @@ function modeEdgeColor(weight: number, isHovered: boolean, mode: GraphViewMode):
     if (mode === 'weights' || isHovered) return edgeColor(weight, isHovered);
     const abs = Math.min(Math.abs(weight), 3) / 3;
     const alpha = 0.14 + abs * 0.18;
-    if (weight > 0) return `rgba(244, 99, 48, ${alpha.toFixed(3)})`;
-    return `rgba(59, 130, 246, ${alpha.toFixed(3)})`;
+    if (weight > 0) return `rgba(223, 99, 59, ${alpha.toFixed(3)})`;
+    return `rgba(57, 132, 189, ${alpha.toFixed(3)})`;
 }
 
 function modeEdgeWidth(weight: number, isHovered: boolean, mode: GraphViewMode): number {
@@ -197,7 +197,7 @@ export function paintEdges(
                         node.x - dx, node.y,
                         node.x, node.y,
                     );
-                    ctx.strokeStyle = `rgba(${weight >= 0 ? '244, 99, 48' : '59, 130, 246'}, ${(0.12 + activation * 0.72).toFixed(3)})`;
+                    ctx.strokeStyle = `rgba(${weight >= 0 ? '223, 99, 59' : '57, 132, 189'}, ${(0.12 + activation * 0.72).toFixed(3)})`;
                     ctx.lineWidth = Math.max(0.35, 0.5 + activation * 2.2);
                     ctx.stroke();
                 }
@@ -286,7 +286,7 @@ export function paintEdges(
                         node.x - dx, node.y,
                         node.x, node.y,
                     );
-                    ctx.strokeStyle = weight >= 0 ? 'rgba(244, 99, 48, 0.95)' : 'rgba(59, 130, 246, 0.95)';
+                    ctx.strokeStyle = weight >= 0 ? 'rgba(223, 99, 59, 0.95)' : 'rgba(57, 132, 189, 0.95)';
                     ctx.lineWidth = Math.max(2, modeEdgeWidth(weight, false, viewMode) * 1.6);
                     ctx.stroke();
                 }

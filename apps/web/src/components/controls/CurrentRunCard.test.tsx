@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { PREPARED_PRESETS, type PreparedExperimentDocumentV2 } from '@nn-playground/shared';
 import { usePlaygroundStore } from '../../store/usePlaygroundStore.ts';
 import { useTrainingStore } from '../../store/useTrainingStore.ts';
-import { useLayoutStore } from '../../store/useLayoutStore.ts';
 import { getConceptById } from '../../concepts/conceptCatalog.ts';
 import { CurrentRunCard } from './CurrentRunCard.tsx';
 
@@ -57,7 +56,6 @@ describe('CurrentRunCard', () => {
             workerError: null,
             pauseReason: null,
         });
-        useLayoutStore.setState({ audienceMode: 'beginner' });
     });
 
     it('opens the catalog data-loss definition without replacing the current-run label', async () => {
@@ -84,7 +82,7 @@ describe('CurrentRunCard', () => {
 
         expect(screen.getByText(getConceptById('data-loss')?.plainDefinition ?? ''))
             .toBeInTheDocument();
-        expect(screen.getByText(getConceptById('data-loss')?.examples?.[0] ?? ''))
+        expect(screen.getByText(getConceptById('data-loss')?.extendedExplanation ?? ''))
             .toBeInTheDocument();
     });
 

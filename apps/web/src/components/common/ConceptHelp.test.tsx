@@ -7,7 +7,7 @@ import { ConceptHelp } from './ConceptHelp.tsx';
 describe('ConceptHelp', () => {
     it('uses a real disclosure button with a clear accessible name and relationship', async () => {
         const user = userEvent.setup();
-        render(<ConceptHelp conceptId="data-loss" guidanceLevel="standard" />);
+        render(<ConceptHelp conceptId="data-loss" />);
 
         const trigger = screen.getByRole('button', { name: 'Learn about Data loss' });
         const contentId = trigger.getAttribute('aria-controls');
@@ -31,7 +31,7 @@ describe('ConceptHelp', () => {
 
     it('supports keyboard activation without depending on hover', async () => {
         const user = userEvent.setup();
-        render(<ConceptHelp conceptId="activation" guidanceLevel="compact" />);
+        render(<ConceptHelp conceptId="activation" />);
 
         const trigger = screen.getByRole('button', { name: 'Learn about Activation' });
         fireEvent.mouseEnter(trigger);
@@ -50,7 +50,6 @@ describe('ConceptHelp', () => {
         render(
             <ConceptHelp
                 conceptId="data-loss"
-                guidanceLevel="high"
                 onNavigateToTarget={vi.fn()}
             />,
         );
@@ -68,34 +67,19 @@ describe('ConceptHelp', () => {
         expect(trigger).toHaveFocus();
     });
 
-    it('always renders the plain definition and varies optional detail by guidance level', async () => {
+    it('shows the plain definition and the longer explanation', async () => {
         const user = userEvent.setup();
-        const entry = getConceptById('data-loss');
-
-        const { rerender } = render(
-            <ConceptHelp conceptId="data-loss" guidanceLevel="compact" />,
-        );
+        const entry = getConceptById('data-loss')!;
+        render(<ConceptHelp conceptId="data-loss" />);
         await user.click(screen.getByRole('button', { name: 'Learn about Data loss' }));
-
         expect(screen.getByText('Difficulty: Beginner')).toBeInTheDocument();
-        expect(screen.getByText(entry?.plainDefinition ?? '')).toBeInTheDocument();
-        expect(screen.queryByText(entry?.extendedExplanation ?? '')).not.toBeInTheDocument();
-        expect(screen.queryByText(entry?.examples?.[0] ?? '')).not.toBeInTheDocument();
-
-        rerender(<ConceptHelp conceptId="data-loss" guidanceLevel="standard" />);
-        expect(screen.getByText(entry?.plainDefinition ?? '')).toBeInTheDocument();
-        expect(screen.getByText(entry?.extendedExplanation ?? '')).toBeInTheDocument();
-        expect(screen.queryByText(entry?.examples?.[0] ?? '')).not.toBeInTheDocument();
-
-        rerender(<ConceptHelp conceptId="data-loss" guidanceLevel="high" />);
-        expect(screen.getByText(entry?.plainDefinition ?? '')).toBeInTheDocument();
-        expect(screen.getByText(entry?.extendedExplanation ?? '')).toBeInTheDocument();
-        expect(screen.getByText(entry?.examples?.[0] ?? '')).toBeInTheDocument();
+        expect(screen.getByText(entry.plainDefinition)).toBeInTheDocument();
+        expect(screen.getByText(entry.extendedExplanation!)).toBeInTheDocument();
     });
 
     it('renders related concept names without duplicating their definitions', async () => {
         const user = userEvent.setup();
-        render(<ConceptHelp conceptId="data-loss" guidanceLevel="high" />);
+        render(<ConceptHelp conceptId="data-loss" />);
         await user.click(screen.getByRole('button', { name: 'Learn about Data loss' }));
 
         expect(screen.getByText('Related concepts')).toBeInTheDocument();
@@ -115,20 +99,18 @@ describe('ConceptHelp', () => {
         const { rerender } = render(
             <ConceptHelp
                 conceptId="gradient"
-                guidanceLevel="standard"
                 onNavigateToTarget={onNavigateToTarget}
             />,
         );
 
         await user.click(screen.getByRole('button', { name: 'Learn about Gradient' }));
-        await user.click(screen.getByRole('button', { name: 'Open Inspect' }));
+        await user.click(screen.getByRole('button', { name: 'Open Under the hood' }));
         expect(onNavigateToTarget).toHaveBeenCalledTimes(1);
         expect(onNavigateToTarget).toHaveBeenCalledWith('inspection');
 
         rerender(
             <ConceptHelp
                 conceptId="checkpoint"
-                guidanceLevel="standard"
                 onNavigateToTarget={onNavigateToTarget}
             />,
         );
@@ -142,7 +124,7 @@ describe('ConceptHelp', () => {
         const { container } = render(
             <div className="forge-shell" onKeyDown={(event) => { if (event.key === 'Escape') outerEscape(); }}>
                 <div data-precision-workspace style={{ contain: 'layout paint', overflow: 'hidden' }}>
-                    <ConceptHelp conceptId="data-loss" guidanceLevel="high" onNavigateToTarget={vi.fn()} />
+                    <ConceptHelp conceptId="data-loss" onNavigateToTarget={vi.fn()} />
                 </div>
             </div>,
         );
@@ -166,7 +148,6 @@ describe('ConceptHelp', () => {
         const { container } = render(
             <ConceptHelp
                 conceptId={'missing-concept' as ConceptId}
-                guidanceLevel="standard"
             />,
         );
 

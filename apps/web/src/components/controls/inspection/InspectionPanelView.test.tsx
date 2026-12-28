@@ -113,7 +113,7 @@ describe('InspectionPanelView', () => {
     it('keeps every multiclass output and signed layer value in the forward flow', () => {
         const model = displayModel();
         const trace = { ...model.trace, result: { ...model.trace.result!, output: '0.1000, 0.2000, 0.7000', layers: [{key: 0, label: 'Layer 1', activations: '-0.400, 0.000, 0.900'}] } };
-        render(<InspectionPanelView model={{...model, trace}} commands={commands()} guidanceLevel="standard" tab="trace" onTabChange={vi.fn()} />);
+        render(<InspectionPanelView model={{...model, trace}} commands={commands()} tab="trace" onTabChange={vi.fn()} />);
         const flow = screen.getByLabelText('Forward activation flow');
         for (const value of ['0.1000', '0.2000', '0.7000', '-0.400', '0.000', '0.900']) expect(flow).toHaveTextContent(value);
         expect(flow.querySelector('[data-sign="negative"]')).toHaveTextContent('-0.400');
@@ -121,7 +121,7 @@ describe('InspectionPanelView', () => {
     });
 
     it('keeps activation and gradient provenance independently visible in the active tab panel', () => {
-        render(<InspectionPanelView model={displayModel()} commands={commands()} guidanceLevel="standard" tab="activations" onTabChange={vi.fn()} />);
+        render(<InspectionPanelView model={displayModel()} commands={commands()} tab="activations" onTabChange={vi.fn()} />);
         const panel = screen.getByRole('tabpanel', { name: 'Activations' });
         expect(panel).toHaveAttribute('id', 'inspection-panel-activations');
         expect(panel).toHaveAttribute('aria-labelledby', 'inspection-panel-tab-activations');
@@ -133,7 +133,7 @@ describe('InspectionPanelView', () => {
 
     it('renders the complete prepared model with semantic labels and live regions', () => {
         const { container } = render(
-            <InspectionPanelView model={displayModel()} commands={commands()} guidanceLevel="standard" />,
+            <InspectionPanelView model={displayModel()} commands={commands()} />,
         );
 
         expect(screen.getByText('Activation statistics across 128 of 210 training examples'))
@@ -188,7 +188,6 @@ describe('InspectionPanelView', () => {
                 },
             }}
             commands={commands()}
-            guidanceLevel="compact"
         />);
 
         expect(screen.getByText('Train the model to see stats')).toBeInTheDocument();
@@ -206,7 +205,6 @@ describe('InspectionPanelView', () => {
         render(<InspectionPanelView
             model={displayModel()}
             commands={viewCommands}
-            guidanceLevel="standard"
         />);
 
         fireEvent.change(screen.getByRole('combobox', { name: 'Histogram layer' }), {
@@ -235,7 +233,6 @@ describe('InspectionPanelView', () => {
         render(<InspectionPanelView
             model={displayModel()}
             commands={commands()}
-            guidanceLevel="high"
         />);
 
         expect(screen.getByText('Slow-Motion Backprop')).toBeInTheDocument();
@@ -243,7 +240,7 @@ describe('InspectionPanelView', () => {
 
         expect(screen.getByText(getConceptById('gradient')?.plainDefinition ?? ''))
             .toBeInTheDocument();
-        expect(screen.getByText(getConceptById('gradient')?.examples?.[0] ?? ''))
+        expect(screen.getByText(getConceptById('gradient')?.extendedExplanation ?? ''))
             .toBeInTheDocument();
     });
 });

@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { canonicalizeJson, FIRST_RUN_EXERCISE_RECIPE, structuralEqual, validateExperimentDocument, type ExperimentRunRecordV2, type PreparedExperimentDocumentV2, type StandardExperimentRecipeV2 } from '@nn-playground/shared';
+import { canonicalizeJson, validateExperimentDocument, type ExperimentRunRecordV2, type PreparedExperimentDocumentV2, type StandardExperimentRecipeV2 } from '@nn-playground/shared';
 import { getDatasetContract, type DatasetId } from '@nn-playground/engine';
 import { usePlaygroundStore } from '../store/usePlaygroundStore.ts';
 import { useTrainingStore } from '../store/useTrainingStore.ts';
 import { commitRecipeEditPrepared } from '../store/commitRecipeEdit.ts';
 
 export type SetupTab = 'dataset' | 'network' | 'training';
-export const FIRST_RUN_EXERCISE = {
-    title: 'Train a single neuron',
-    instructions: 'Open Results → Prediction and press Step three times. Watch the flat prediction field form blue and orange regions as the neuron learns to separate two clusters.',
-};
 
 type Draft = {
     base: PreparedExperimentDocumentV2;
@@ -27,7 +23,6 @@ export interface RecipeDraftController {
     recipe: StandardExperimentRecipeV2 | null;
     dirty: boolean; valid: boolean; canApply: boolean; busy: boolean; submitted: boolean; error: string | null;
     issues: readonly string[];
-    isFirstExercise: boolean;
     variationBaseline: ExperimentRunRecordV2 | null;
     appliedVariation: AppliedVariation | null;
     value(path: string): unknown;
@@ -36,7 +31,6 @@ export interface RecipeDraftController {
         number(path: string, text: string): void;
         dataset(dataset: DatasetId): void;
         preset(recipe: StandardExperimentRecipeV2): void;
-        firstExercise(): boolean;
         variation(record: ExperimentRunRecordV2): boolean;
         apply(): Promise<boolean>;
         cancel(): void;
@@ -93,7 +87,6 @@ export function useRecipeDraft(): RecipeDraftController {
     const valid = validation?.ok === true;
     const busy = submitted || pending !== null;
     const canApply = !busy && validation?.ok === true && canApplyCandidate(draft, validation.value.recipe);
-    const isFirstExercise = valid && !draft?.baseline && structuralEqual(recipe, FIRST_RUN_EXERCISE_RECIPE);
 
     const checkTarget = useCallback(() => {
         const request = target.current;
@@ -164,16 +157,11 @@ export function useRecipeDraft(): RecipeDraftController {
     };
     return {
         recipe, dirty, valid, canApply, busy, submitted, error: error ?? configError, issues,
-        isFirstExercise, variationBaseline: draft?.baseline ?? null, appliedVariation,
+        variationBaseline: draft?.baseline ?? null, appliedVariation,
         value: (path) => draft?.text[path] ?? read(recipe, path),
         commands: {
             set: edit,
             preset: stagePreset,
-            firstExercise: () => {
-                const state = usePlaygroundStore.getState();
-                if (isDirty(draftRef.current) || state.preparation.status === 'preparing') return false;
-                return stagePreset(FIRST_RUN_EXERCISE_RECIPE);
-            },
             variation: (record) => {
                 const state = usePlaygroundStore.getState();
                 if (lock.current || isDirty(draftRef.current) || state.access.status !== 'ready'

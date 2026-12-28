@@ -3,6 +3,8 @@ name: Precision Lab qualification
 on:
   push:
     branches: [main]
+  # Lets a branch be checked before it is merged.
+  workflow_dispatch:
 
 permissions:
   contents: read

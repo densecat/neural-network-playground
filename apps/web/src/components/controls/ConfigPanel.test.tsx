@@ -522,7 +522,7 @@ describe('ConfigPanel strict V2 transport', () => {
         });
         expect(currentPrepared()).toBe(before);
         expect(useTrainingStore.getState().pendingConfigSource).toBeNull();
-        expect(useTrainingStore.getState().configError).toMatch(/Preparation failed.*Reopen Export/);
+        expect(useTrainingStore.getState().configError).toMatch(/Preparation failed.*Open Lab, then Code/);
         expect(useTrainingStore.getState().configErrorSource).toBe('setup');
     });
 

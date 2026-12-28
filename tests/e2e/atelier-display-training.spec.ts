@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { identity, ready, transport, utility, workspace } from './atelier-helpers';
+import { identity, lab, ready, transport } from './atelier-helpers';
 
 async function stepTo(page: Page, step: number): Promise<void> {
     await transport(page).getByRole('button', { name: 'Run one training step', exact: true }).click();
@@ -7,23 +7,18 @@ async function stepTo(page: Page, step: number): Promise<void> {
 }
 
 async function exportParameters(page: Page, step: number): Promise<string> {
-    await utility(page, 'Export / import');
-    const dialog = page.getByRole('dialog', { name: 'Export / import' });
-    for (const name of ['Code', 'NumPy']) {
-        const tab = dialog.getByRole('tab', { name, exact: true });
-        if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
-    }
-    await expect(dialog).toContainText(`Parameter snapshot: step ${step}.`);
-    const code = dialog.getByRole('tabpanel', { name: 'NumPy' });
+    await lab(page, 'Code');
+    const panel = page.getByRole('tabpanel', { name: 'Code', exact: true });
+    await panel.getByRole('tab', { name: 'NumPy', exact: true }).click();
+    await expect(panel).toContainText(`Parameter snapshot: step ${step}.`);
+    const code = panel.getByRole('tabpanel', { name: 'NumPy' });
     await expect(code).toContainText('# Trained weights');
     const parameters = await code.innerText();
-    await dialog.getByRole('button', { name: 'Close Export / import' }).click();
     return parameters;
 }
 
 async function predictionControls(page: Page) {
-    await workspace(page, 'Results');
-    await page.getByRole('tablist', { name: 'Results views' }).getByRole('tab', { name: 'Prediction', exact: true }).click();
+    await lab(page, 'Numbers');
     const controls = page.getByRole('region', { name: 'Prediction controls' });
     return [
         controls.getByRole('checkbox', { name: 'Show test data', exact: true }),
@@ -41,6 +36,7 @@ test('paused prediction display edits preserve parameters and deterministic trai
     await stepTo(page, 1);
     const firstParameters = await exportParameters(page, 1);
     const before = await identity(page);
+    await lab(page, 'Numbers');
     for (const checkbox of controls) {
         await expect(checkbox).not.toBeChecked();
         await checkbox.check();
@@ -53,6 +49,7 @@ test('paused prediction display edits preserve parameters and deterministic trai
     await stepTo(page, 3);
     const toggledParameters = await exportParameters(page, 3);
 
+    await lab(page, 'Numbers');
     for (const checkbox of controls) await checkbox.uncheck();
     await transport(page).getByRole('button', { name: 'Reset training', exact: true }).click();
     await expect(transport(page)).not.toHaveAttribute('data-model-generation', before.generation!);
@@ -62,8 +59,7 @@ test('paused prediction display edits preserve parameters and deterministic trai
     expect(await exportParameters(page, 3)).toBe(toggledParameters);
 
     const replayed = await identity(page);
-    await workspace(page, 'Setup');
-    await page.getByRole('navigation', { name: 'Setup sections' }).getByRole('button', { name: 'Training', exact: true }).click();
+    await lab(page, 'Setup');
     await page.getByLabel('Learning rate', { exact: true }).fill('0.019');
     expect(await identity(page)).toEqual(replayed);
     await page.getByRole('button', { name: 'Apply changes', exact: true }).click();

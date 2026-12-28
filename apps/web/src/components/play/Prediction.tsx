@@ -1,6 +1,7 @@
 import type { DatasetStatus, TrainingStore } from '../../store/useTrainingStore.ts';
 import { BoundaryEvidencePanel } from '../visualization/BoundaryEvidencePanel.tsx';
 import { DecisionBoundaryCanvas } from '../visualization/DecisionBoundaryCanvas.tsx';
+import { usePlotExtent } from '../visualization/plotView.ts';
 import type { DecisionBoundaryController } from '../visualization/useDecisionBoundaryController.ts';
 
 export function selectDatasetPlotStatus({ datasetStatus, runtimeSyncPending }: Pick<TrainingStore, 'datasetStatus' | 'runtimeSyncPending'>): DatasetStatus {
@@ -15,16 +16,11 @@ export function DatasetPlotStatus({ className, status }: { className: string; st
     </div>;
 }
 
-export function AtelierPrediction({ boundary, details }: { boundary: DecisionBoundaryController; details: boolean }) {
-    const { model } = boundary;
-    const gridStep = model.kind !== 'empty' && model.kind !== 'unavailable' ? model.provenance?.model.step : undefined;
+/** The picture on Play. `details` adds its Lab controls; `picture` is off where Play already shows it beside them. */
+export function Prediction({ controller, picture = true, details = false }: { controller: DecisionBoundaryController; picture?: boolean; details?: boolean }) {
+    const extent = usePlotExtent();
     return <>
-        <DecisionBoundaryCanvas model={model} />
-        {details
-            ? <BoundaryEvidencePanel controller={boundary} />
-            : <p className="atelier-plot-caption">
-                <span className="atelier-artifact-step">{gridStep === undefined ? null : `Grid at step ${gridStep}.`}</span>
-                The model’s output across the input space. Select Results for evaluation and overlays.
-            </p>}
+        {picture && <DecisionBoundaryCanvas model={controller.model} extent={extent} />}
+        {details && <BoundaryEvidencePanel controller={controller} />}
     </>;
 }

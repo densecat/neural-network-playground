@@ -1,33 +1,25 @@
-/* The graph grows with its largest layer. `--graph-plot-min` comes from the
-   topology, so nothing here moves while a model trains. */
-.atelier .atelier-network[data-layout] .atelier-network-graph { height: auto; }
-
-/* Today's per-layout heights become floors. */
-.atelier .atelier-network[data-layout] .network-graph-frame {
-    grid-template-rows: auto auto minmax(auto, 1fr) auto;
-    height: auto;
-}
-.atelier .atelier-network[data-layout="wide"] .network-graph-frame { min-height: 560px; }
-.atelier .atelier-network[data-layout="stacked"] .network-graph-frame { min-height: 520px; }
-.atelier .atelier-network[data-layout="compact"] .network-graph-frame { min-height: 540px; }
-
-/* A fixed summary height, so the health hint that can appear during training
-   does not push the legend down. Dataset hints and lesson notes are known
-   before training, so they may take more room. */
-.atelier .atelier-network .network-graph-summary { height: 64px; }
-.atelier .atelier-network .network-graph-summary:has(.network-graph-summary__hint:not(.network-graph-summary__hint--stats), [role="note"]) { height: 88px; }
-
-/* 28px is the layer label row above the plot. */
-.atelier .atelier-network .network-graph-container {
-    height: auto;
+/* The graph fills the height it is given and grows with its largest layer. `--graph-plot-min`
+   comes from the topology, so nothing here moves while a model trains. 28px is the label row. */
+.network-graph-container {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+    min-width: 0;
     min-height: calc(var(--graph-plot-min, 220px) + 28px);
 }
+.network-graph-layer-labels { position: relative; overflow: clip; height: 28px; line-height: 28px; color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+.network-graph-layer-labels > span { position: absolute; translate: -50% 0; white-space: nowrap; }
+.network-graph-plot { position: relative; min-width: 0; min-height: 0; overflow: clip; }
 
 /* The drawing fills the plot without contributing to its size. */
-.network-graph-frame .network-graph-plot > :is(canvas, svg) { position: absolute; inset: 0; }
+.network-graph-plot > :is(canvas, svg) { position: absolute; inset: 0; }
 
-.network-graph-frame .network-graph-plot[data-touch-scroll="vertical"] :is(canvas, svg, .network-node-target) { touch-action: pan-y !important; }
-.network-graph-frame .network-graph-plot[data-touch-scroll="none"] :is(canvas, svg, .network-node-target) { touch-action: none !important; }
+.network-graph-plot[data-touch-scroll="vertical"] :is(canvas, svg, .network-node-target) { touch-action: pan-y !important; }
+.network-graph-plot[data-touch-scroll="none"] :is(canvas, svg, .network-node-target) { touch-action: none !important; }
+
+/* Shown only when part of the network is out of view or the view was changed. */
+.atelier .network-graph-controls { position: absolute; left: 4px; bottom: 0; z-index: 2; display: flex; gap: 4px; }
+.atelier .network-graph-controls button { background: var(--bg-primary); }
 
 .network-graph-more {
     position: absolute;

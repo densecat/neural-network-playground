@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectEvidence, learning, utility } from './atelier-helpers';
+import { expectEvidence, lab, learning } from './atelier-helpers';
 
 function collectBrowserErrors(page: Page): string[] {
     const errors: string[] = [];
@@ -12,10 +12,10 @@ function collectBrowserErrors(page: Page): string[] {
 
 async function expectEvidenceConvergence(page: Page, step: number): Promise<void> {
     await expectEvidence(page, step);
-    await utility(page, 'Session checkpoints');
+    await lab(page, 'Saved');
     await expect(page.getByRole('slider', { name: 'Checkpoint timeline' }))
         .toHaveAttribute('aria-valuetext', `Step ${step.toLocaleString('en-US')}`);
-    await page.keyboard.press('Escape');
+    await learning(page);
 }
 
 async function runOneStep(page: Page): Promise<void> {

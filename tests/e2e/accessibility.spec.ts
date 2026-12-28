@@ -1,7 +1,7 @@
 import process from 'node:process';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { ready, transport, workspace } from './atelier-helpers';
+import { type LabSection, lab, play, ready, setTheme, transport } from './atelier-helpers';
 
 type AxeViolations = Awaited<ReturnType<AxeBuilder['analyze']>>['violations'];
 const browserErrors = new WeakMap<Page, string[]>();
@@ -40,6 +40,7 @@ async function loadReadyPlayground(page: Page): Promise<void> {
     await expect(transport(page)).toHaveAttribute('data-model-step', '0');
 }
 
+const LAB_SECTIONS: LabSection[] = ['Setup', 'Numbers', 'Under the hood', 'Saved', 'Code'];
 const SCAN_CASES = [
     { name: '1437px Signal Atelier accessibility', width: 1437, height: 742 },
     { name: '735px Signal Atelier accessibility', width: 735, height: 860 },
@@ -53,14 +54,18 @@ for (const scanCase of SCAN_CASES) {
         test.use({ viewport: { width: scanCase.width, height: scanCase.height } });
         test('has no serious or critical Axe violations', async ({ page }) => {
             await loadReadyPlayground(page);
-            for (const theme of ['light', 'dark']) {
-                await page.getByLabel('Color theme').selectOption(theme);
+            for (const theme of ['light', 'dark'] as const) {
+                await setTheme(page, theme);
                 await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-                const results = await new AxeBuilder({ page }).analyze();
-                const blocking = results.violations.filter(
-                    ({ impact }) => impact === 'serious' || impact === 'critical',
-                );
-                expect(blocking, `${theme}: ${formatViolations(blocking)}`).toEqual([]);
+                for (const screen of ['Play', ...LAB_SECTIONS] as const) {
+                    if (screen === 'Play') await play(page);
+                    else await lab(page, screen);
+                    const results = await new AxeBuilder({ page }).analyze();
+                    const blocking = results.violations.filter(
+                        ({ impact }) => impact === 'serious' || impact === 'critical',
+                    );
+                    expect(blocking, `${theme}, ${screen}: ${formatViolations(blocking)}`).toEqual([]);
+                }
             }
         });
     });
@@ -69,7 +74,7 @@ for (const scanCase of SCAN_CASES) {
 test('320px neuron targets support keyboard selection without changing the model', async ({ page, browserName }) => {
     await page.setViewportSize({ width: 320, height: 844 });
     await loadReadyPlayground(page);
-    await workspace(page, 'Network');
+    await play(page);
     const nodes = page.getByRole('group', { name: 'Select a neuron' }).getByRole('button');
     await nodes.first().focus();
     await page.keyboard.press('Enter');
@@ -101,7 +106,7 @@ test('390px evidence regions support native keyboard focus and horizontal scroll
         await expect.poll(() => region.evaluate((node) => node.scrollLeft)).toBeGreaterThan(before);
         expect(await region.evaluate((node) => getComputedStyle(node).outlineStyle)).not.toBe('none');
     }
-    await workspace(page, 'Inspect');
+    await lab(page, 'Under the hood');
     await page.getByRole('tab', { name: 'Trace', exact: true }).click();
     const trace = page.getByRole('button', { name: 'Trace prediction', exact: true });
     await trace.click();
@@ -109,13 +114,13 @@ test('390px evidence regions support native keyboard focus and horizontal scroll
     await trace.focus();
     await scrollEvidence('Forward activation flow');
     await expect(transport(page)).toHaveAttribute('data-model-step', '0');
-    await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+    await lab(page, 'Saved');
     await page.getByRole('button', { name: 'Save current run', exact: true }).click();
     await expect(page.locator('.saved-runs').getByRole('article')).toHaveCount(1);
-    await workspace(page, 'Results');
+    await lab(page, 'Numbers');
     await page.getByRole('button', { name: 'Run one training step' }).click();
     await expect(transport(page)).toHaveAttribute('data-model-step', '1');
-    await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+    await lab(page, 'Saved');
     await page.getByRole('button', { name: 'Save current run', exact: true }).click();
     await expect(page.locator('.saved-runs').getByRole('article')).toHaveCount(2);
     const choices = page.getByRole('checkbox', { name: /^Compare / });
@@ -130,10 +135,14 @@ test('forced colors preserves distinct data legend colors and native control sty
     await page.emulateMedia({ forcedColors: 'active' });
     await loadReadyPlayground(page);
     test.skip(!await page.evaluate(() => matchMedia('(forced-colors: active)').matches), 'Browser does not emulate active forced colors');
-    for (const theme of ['light', 'dark']) {
-        await page.getByLabel('Color theme').selectOption(theme);
+    for (const theme of ['light', 'dark'] as const) {
+        await setTheme(page, theme);
         const supportsAdjustment = await page.evaluate(() => CSS.supports('forced-color-adjust', 'none'));
-        for (const selector of ['.decision-boundary__swatch', '.atelier-class-legend i', '.network-graph-legend__swatch']) {
+        // Play names the colors beside the pictures; the Lab, on a narrow screen, names them on the picture.
+        for (const [width, selector] of [[1280, '.atelier-class-legend i'], [1024, '.decision-boundary__swatch']] as const) {
+            await page.setViewportSize({ width, height: 720 });
+            if (width === 1280) await play(page);
+            else await lab(page, 'Numbers');
             const marks = page.locator(selector);
             await expect(marks.first()).toBeVisible();
             const colors = await marks.evaluateAll((nodes) => nodes.map((node) => {
@@ -143,7 +152,8 @@ test('forced colors preserves distinct data legend colors and native control sty
             expect(new Set(colors.map(({ color }) => color)).size).toBeGreaterThan(1);
             if (supportsAdjustment) expect(colors.every(({ adjustment }) => adjustment === 'none')).toBe(true);
         }
-        if (supportsAdjustment) expect(await page.getByLabel('Color theme').evaluate((node) => getComputedStyle(node).forcedColorAdjust)).toBe('auto');
+        await play(page);
+        if (supportsAdjustment) expect(await page.getByLabel('Steps per frame').evaluate((node) => getComputedStyle(node).forcedColorAdjust)).toBe('auto');
         const graph = page.getByRole('img', { name: 'Neural network graph', exact: true });
         const drawing = await graph.evaluate((node) => {
             const style = getComputedStyle(node);
@@ -155,11 +165,11 @@ test('forced colors preserves distinct data legend colors and native control sty
         expect(drawing.background).toBe(theme === 'dark' ? 'rgb(23, 25, 27)' : 'rgb(247, 246, 242)');
         expect(drawing.contrast).toBeGreaterThanOrEqual(4.5);
         if (supportsAdjustment) {
-            for (const selector of ['html', '.network-graph-toolbar', '.network-graph-legend']) {
+            for (const selector of ['html', '.play-bar', '.atelier-class-legend']) {
                 expect(await page.locator(selector).evaluate((node) => getComputedStyle(node).forcedColorAdjust)).toBe('auto');
             }
         }
-        await page.locator('.network-graph-frame').screenshot({ path: info.outputPath(`${info.project.name}-${theme}-forced-colors-graph-fixed.png`) });
+        await page.locator('.network-graph-container').screenshot({ path: info.outputPath(`${info.project.name}-${theme}-forced-colors-graph-fixed.png`) });
         await info.attach(`forced-colors-${theme}-data-legends`, { body: await page.screenshot(), contentType: 'image/png' });
     }
 });

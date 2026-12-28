@@ -55,19 +55,27 @@ function revealAboveFooter({ target }: FocusEvent<HTMLElement>) {
         if (!footer || footer.contains(target) || target !== document.activeElement
             || getComputedStyle(footer).position !== 'sticky') return;
         const covered = target.getBoundingClientRect().bottom - footer.getBoundingClientRect().top;
-        if (covered > 0) window.scrollBy(0, covered + 24);
+        const lab = target.closest('.lab');
+        if (covered > 0) (lab && getComputedStyle(lab).overflowY === 'auto' ? lab : window).scrollBy(0, covered + 24);
     });
 }
 
-export function SetupEditor({ controller: c, tab, onTabChange }: { controller: RecipeDraftController; tab: SetupTab; onTabChange(tab: SetupTab): void; }) {
+export function SetupEditor({ controller: c, part, request }: { controller: RecipeDraftController; part: SetupTab; request: number }) {
     const fieldPrefix = useId();
     const variationHeading = useRef<HTMLHeadingElement>(null);
     useEffect(() => { if (c.variationBaseline) variationHeading.current?.focus(); }, [c.variationBaseline]);
+    const requested = useRef(0);
+    // Data is the first part, so opening the form there needs no scrolling.
+    useEffect(() => {
+        const first = requested.current === 0;
+        requested.current = request;
+        if (request > 0 && !(first && part === 'dataset')) document.getElementById(`setup-${part}`)?.scrollIntoView?.({ block: 'start' });
+    }, [part, request]);
     const r = c.recipe;
     const previewSeed = r?.data.seed;
     const previewNoise = r?.data.noise;
     const previewSampleCount = r?.data.sampleCount;
-    const previewDataset = tab === 'dataset' ? r?.task.dataset : undefined;
+    const previewDataset = r?.task.dataset;
     const canPreviewData = previewSeed !== undefined && Number.isInteger(previewSeed)
         && previewSeed >= 0 && previewSeed <= 4_294_967_295
         && previewNoise !== undefined && Number.isFinite(previewNoise)
@@ -115,11 +123,6 @@ export function SetupEditor({ controller: c, tab, onTabChange }: { controller: R
             </select>
         </label>;
     return <section className="atelier-setup" aria-label="Experiment setup" aria-busy={c.busy} onPointerDownCapture={notePress} onFocus={revealAboveFooter}>
-        <nav className="atelier-setup-tabs" aria-label="Setup sections">
-            {(['dataset', 'network', 'training'] as const).map((t) => <button key={t} type="button" aria-current={tab === t ? 'page' : undefined} onClick={() => onTabChange(t)}>
-                {t === 'dataset' ? 'Data' : t === 'network' ? 'Inputs & layers' : 'Training'}
-            </button>)}
-        </nav>
         <fieldset disabled={c.busy} className="atelier-setup-fields">
             {c.variationBaseline && <section className="atelier-section">
                 <h2 ref={variationHeading} tabIndex={-1} className="atelier-variation-heading">Variation of {c.variationBaseline.title ?? c.variationBaseline.id}</h2>
@@ -142,7 +145,7 @@ export function SetupEditor({ controller: c, tab, onTabChange }: { controller: R
                     </button>)}
                 </div>
             </details>
-            {tab === 'dataset' && <div className="atelier-setup-columns">
+            <div id="setup-dataset" tabIndex={-1} className="atelier-setup-part atelier-setup-columns">
                 <section className="atelier-section">
                     <h2>Choose a pattern</h2>
                     <p>Select a dataset to generate and experiment with.</p>
@@ -180,8 +183,8 @@ export function SetupEditor({ controller: c, tab, onTabChange }: { controller: R
                     </p>
                     <button type="button" disabled={!Number.isInteger(r.data.seed) || r.data.seed >= 4294967295} onClick={() => c.commands.number('data.seed', String(r.data.seed + 1))}>Reshuffle seed</button>
                 </section>
-            </div>}
-            {tab === 'network' && <>
+            </div>
+            <div id="setup-network" tabIndex={-1} className="atelier-setup-part">
                 <h2>Shape the network</h2>
                 <div className="atelier-network-draft" role="group" tabIndex={0} aria-label="Draft architecture">
                     <div>
@@ -224,8 +227,8 @@ export function SetupEditor({ controller: c, tab, onTabChange }: { controller: R
                         <p>Output shape and activation follow the selected dataset.</p>
                     </section>
                 </div>
-            </>}
-            {tab === 'training' && <>
+            </div>
+            <div id="setup-training" tabIndex={-1} className="atelier-setup-part">
                 <h2>Shape the learning process</h2>
                 <p>Configure how the model learns from data.</p>
                 <div className="atelier-setup-columns">
@@ -283,7 +286,7 @@ export function SetupEditor({ controller: c, tab, onTabChange }: { controller: R
                         </section>
                     </div>
                 </div>
-            </>}
+            </div>
         </fieldset>
         {c.issues.length > 0 && <div role="alert" className="atelier-setup-errors">
             <p>Complete these settings before applying:</p>
@@ -304,7 +307,7 @@ export function SetupEditor({ controller: c, tab, onTabChange }: { controller: R
                 {/* Always mounted, so screen readers hear the note once when it appears. */}
                 <span role="status" className="atelier-setup-unapplied">{c.dirty ? 'Unapplied changes' : ''}</span>
                 <p>
-                    {c.submitted ? 'Waiting for the new experiment to be ready…' : 'Applying setup restarts training. Changes across all three sections apply together.'}
+                    {c.submitted ? 'Waiting for the new experiment to be ready…' : 'Applying setup restarts training. All changes apply together.'}
                 </p>
             </div>
             <button type="button" disabled={c.busy || !c.dirty} onClick={c.commands.cancel}>Cancel</button>

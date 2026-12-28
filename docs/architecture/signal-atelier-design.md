@@ -1,6 +1,6 @@
 # Signal Atelier design contract
 
-The complete September 12, 2026 NN·FORGE vision is an interactive scientific workspace. The primary composition is data → network → prediction. Generated reference images set composition and hierarchy; all displayed values come from accepted engine artifacts.
+The complete September 12, 2026 NN·FORGE vision is an interactive scientific workspace. The primary composition is one screen, Play: the dots → the network → what it believes, with a play bar underneath. Everything an expert needs is in one Lab panel. Generated reference images set composition and hierarchy; all displayed values come from accepted engine artifacts.
 
 Runtime `apps/web/src/styles/atelier.css` is the canonical token source. Theme preferences are System, Light and Dark, initialized before paint and synchronized with device changes only in System mode. A storage failure keeps the current session choice usable.
 
@@ -16,28 +16,37 @@ Runtime `apps/web/src/styles/atelier.css` is the canonical token source. Theme p
 
 Use installed Inter for text and Space Grotesk for numeric evidence. Body 16px, labels 14px, page headings 32px; spacing 4/8/12/16/24/32/48. Surfaces stay flat, controls lightly rounded, neuron activation maps square. Class and signed-weight colors retain their meanings between themes and have labels or line styles.
 
-Desktop from 1200px uses horizontal experiment composition. From 760–1199px, supporting regions stack around a dedicated graph. Below 760px, Data, Network and Prediction use focused region tabs; graph/table overflow stays local. Controls have 44px targets, safe-area padding, visible keyboard focus, and respect reduced motion and forced colors.
+Play has one question as its headline, one line that says how learning is going, and plain words; each plain phrase names its exact term in a tip. The Lab keeps the exact terms. Play stays at or below 24 controls and 100 words with the starting experiment.
 
-Compact training controls keep the 44px action row, give Step and Epoch room across multiple columns, and place status on its own full-width row. Complete metric values remain visible as their digit counts grow; the status row reserves space while running and paused.
+| Usable width | Play | Lab |
+|---|---|---|
+| From 1200px | The dots, the network, what it believes, side by side | Opens beside Play and scrolls on its own |
+| 760–1199px | Network left, what it believes right (it shows the same dots) | Takes the place of Play |
+| Below 760px | What it believes above the network | Takes the place of Play |
 
-One modal owns focus at a time. Escape dismisses the innermost dismissible surface. Essential errors persist beside their actions; transient status is reserved for acknowledgements. Setup changes have a shared Apply changes / Cancel footer and a guarded exit. Numeric drafts may be incomplete; canonical candidate validation determines whether they can apply. Share setup explicitly selects Setup & sharing only after that guard succeeds; generic Export / import access retains its last selected tab and code format.
+An active lesson counts as a narrower screen: Play uses the two-picture layout and the Lab takes its place. Controls have 44px targets, safe-area padding, visible keyboard focus, and respect reduced motion and forced colors.
+
+The play bar holds play, step, reset, speed, one large score, a small loss curve, the number of tries and a status line. Every value has a fixed width, so learning moves nothing.
+
+One modal owns focus at a time. Escape dismisses the innermost dismissible surface. Essential errors persist beside their actions; transient status is reserved for acknowledgements. Setup changes have a shared Apply changes / Cancel footer and a guarded exit. Numeric drafts may be incomplete; canonical candidate validation determines whether they can apply. Share opens Lab → Code only after that guard succeeds, and the chosen code format is kept.
 
 Every visual acceptance capture must use deterministic recipes and real engine output. Reference accuracy values must never become fixture UI data. Review light/dark captures at 1440/1280/1024/768/390/360px, breakpoint boundaries, landscape and 200% zoom before creating screenshot baselines.
 
 Responsive rules use the `atelier` root container so browser/document zoom also
 changes composition. `useAtelierViewport` exposes the usable width/height for
-compact mounting and virtual-keyboard-aware forms. The training transport stays in normal flow above the content at every width;
-the workspace tab row remains reachable. Setup flows with the page. Its Apply/Cancel
+compact mounting and virtual-keyboard-aware forms. The play bar
+sticks to the bottom of the screen, and stays in normal flow when the viewport is
+600px tall or less. Setup flows with the Lab. Its Apply/Cancel
 footer sticks to the bottom only when the container is at least 760px wide and
 the viewport is more than 600px tall, with scroll margins so it never covers a
 focused field; otherwise it stays in normal flow. Large graphs keep local pan,
 zoom, and a bounded structural summary instead of shrinking neuron targets. The
 graph grows with its largest layer and refits on resize until the user pans or
-zooms; Fit restores that. At a zoom limit the wheel scrolls the page.
+zooms; Fit restores that. Zoom buttons appear only when the whole network is not
+in view at its fitted size. At a zoom limit the wheel scrolls the page.
 
-At 1440x900 a first visit shows Play, the latest test evaluation, all three plots
-and the whole default network without scrolling. The transport readout names its
-evaluated step whenever the model has moved on. At 900px and narrower an active
+At 1440x900 and 390x844 all of Play, with the starting experiment, fits without
+scrolling. At 900px and narrower an active
 lesson sits above the workspace, and resizing never hides its current step.
 Pausing publishes a final frame, so the map and weights match the reported step.
 

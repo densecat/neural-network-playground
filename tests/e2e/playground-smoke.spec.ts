@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { applyPreset, currentRun, expectEvidence, identity, learning, ready, transport, utility, workspace } from './atelier-helpers';
+import { applyPreset, currentRun, expectEvidence, identity, lab, labTabs, learning, menu, play, ready, transport } from './atelier-helpers';
 
 const RECIPES = {
     regression: {
@@ -51,7 +51,7 @@ async function converge(page: Page) {
     return Number(await transport(page).getAttribute('data-model-step'));
 }
 async function saved(page: Page) {
-    await page.getByRole('button', { name: 'Saved runs', exact: true }).click();
+    await lab(page, 'Saved');
     return page.locator('.saved-runs');
 }
 async function expectedRecipe(page: Page, recipe: typeof RECIPES[keyof typeof RECIPES]) {
@@ -71,16 +71,12 @@ async function expectedRecipe(page: Page, recipe: typeof RECIPES[keyof typeof RE
         });
     }).toPass({ timeout: 10_000 });
 
-    await workspace(page, 'Setup');
-    const sections = page.getByRole('navigation', { name: 'Setup sections' });
-    await sections.getByRole('button', { name: 'Data', exact: true }).click();
+    await lab(page, 'Setup');
     await expect(page.getByRole('textbox', { name: 'Samples', exact: true })).toHaveValue('300');
     await expect(page.getByRole('textbox', { name: 'Noise (%)', exact: true })).toHaveValue(String(recipe.noise));
-    await sections.getByRole('button', { name: 'Training', exact: true }).click();
     await expect(page.getByRole('textbox', { name: 'Learning rate', exact: true })).toHaveValue(String(recipe.learningRate));
     await expect(page.getByRole('combobox', { name: 'Optimizer', exact: true })).toHaveValue('sgd');
     await expect(page.getByRole('textbox', { name: 'Batch size', exact: true })).toHaveValue('10');
-    await sections.getByRole('button', { name: 'Inputs & layers', exact: true }).click();
     await expect(page.locator('.atelier-feature-choices input:checked')).toHaveCount(2);
     await expect(page.getByRole('combobox', { name: 'Hidden activation' })).toHaveValue('tanh');
     await learning(page);
@@ -123,7 +119,7 @@ test('training can pause, single-step, preview and restore the initial checkpoin
     await page.getByRole('button', { name: 'Run one training step' }).click();
     await expectEvidence(page, paused + 1);
     const before = await identity(page);
-    await utility(page, 'Session checkpoints');
+    await lab(page, 'Saved');
     const slider = page.getByRole('slider', { name: 'Checkpoint timeline' });
     await slider.focus();
     await slider.press('Home');
@@ -131,7 +127,7 @@ test('training can pause, single-step, preview and restore the initial checkpoin
     expect(await identity(page)).toEqual(before);
     await page.getByRole('button', { name: 'Restore Step 0', exact: true }).click();
     await expect(page.getByText('Restored checkpoint', { exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
+    await learning(page);
     await expectEvidence(page, 0);
     await expect(transport(page)).toHaveAttribute('data-status', 'paused');
     await expect(transport(page)).not.toHaveAttribute('data-model-revision', before.revision!);
@@ -143,14 +139,13 @@ test('canonical presets reset complete recipes and expose all multiclass cells',
         await applyPreset(page, recipe.title);
         await expectedRecipe(page, recipe);
         if (recipe.taskKind === 'regression') {
-            await expectLinkedPanels(page.getByRole('tablist', { name: 'Results views' }), 'results', ['boundary', 'learning'], 'learning');
-            await expect(page.locator('#results-errors')).toHaveCount(0);
+            await expect(page.getByRole('heading', { name: 'Errors & confusion' })).toHaveCount(0);
+            await expect(page.getByRole('heading', { name: 'Learning progress' })).toBeVisible();
         }
     }
-    await workspace(page, 'Network');
-    await expect(page.getByRole('region', { name: 'Architecture summary' })).toContainText('X₁, X₂ -> [6] -> [6] -> 3 outputs (softmax)');
-    await workspace(page, 'Results');
-    await page.getByRole('tab', { name: 'Errors & confusion', exact: true }).click();
+    await play(page);
+    await expect(page.locator('#network-graph-desc')).toContainText('3 outputs');
+    await lab(page, 'Numbers');
     await expect(page.getByText('Multiclass Confusion Matrix (Full Test Split)', { exact: true })).toBeVisible();
     const cells = page.getByLabel(/^\d+ test samples with actual Class [012] predicted Class [012]$/);
     await expect(cells).toHaveCount(9);
@@ -198,79 +193,17 @@ test('cross-tab saved-run memory follows native localStorage events', async ({ c
     expect(browserErrors.get(peer)).toEqual([]);
 });
 
-test('the single-neuron exercise previews and publishes a seeded recipe with visible learning in three steps', async ({ page }) => {
+test('the bare address opens an experiment that visibly learns', async ({ page }) => {
     await page.goto('./');
     await ready(page);
-    const original = await identity(page);
-    const invitation = page.getByRole('complementary', { name: 'Getting started' });
-    const start = invitation.getByRole('button', { name: 'Train a single neuron' });
-    await start.press('Enter');
-    const instructions = page.getByRole('region', { name: 'Train a single neuron' });
-    await expect(instructions.getByRole('heading')).toBeFocused();
-    await expect(instructions).toContainText('press Step three times');
-    const setup = page.getByRole('region', { name: 'Experiment setup' });
-    await expect(setup.getByRole('textbox', { name: 'Samples', exact: true })).toHaveValue('80');
-    await expect(setup.getByText('40 training · 40 test samples', { exact: true })).toBeVisible();
-    expect(await identity(page)).toEqual(original);
-
-    await setup.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(instructions).toBeHidden();
-    expect(await identity(page)).toEqual(original);
-    const tabs = page.getByRole('tablist', { name: 'Experiment workspace' });
-    await tabs.getByRole('tab', { name: 'Network', exact: true }).click();
-    await start.click();
-    const apply = setup.getByRole('button', { name: 'Apply changes', exact: true });
-    await apply.click();
-    await expect(setup).toHaveAttribute('aria-busy', 'false');
-    await expect(apply).toBeDisabled();
-    await expect(transport(page)).not.toHaveAttribute('data-model-generation', original.generation!);
-    await expect(transport(page)).toHaveAttribute('data-model-step', '0');
-    await expect(instructions).toContainText('press Step three times');
-    const applied = await identity(page);
-    const payload = new URLSearchParams(new URL(applied.url).hash.slice(1)).get('r');
-    expect(payload).not.toBeNull();
-    const { recipe } = JSON.parse(Buffer.from(payload!, 'base64url').toString('utf8'));
-    expect(recipe).toMatchObject({
-        task: { dataset: 'gauss', kind: 'binary-classification' },
-        data: { sampleCount: 80, trainFraction: 0.5, noise: 0, seed: 42 },
-        inputs: { featureIds: ['x', 'y'] },
-        model: { hiddenLayers: [], initialization: 'zeros', seed: 42 },
-        training: { batchSize: 40, learningRate: 3 },
-    });
-
-    await tabs.getByRole('tab', { name: 'Results', exact: true }).click();
-    const prediction = page.getByRole('tabpanel', { name: 'Prediction', exact: true });
-    const canvas = prediction.getByRole('img', { name: /Decision boundary visualization/ });
-    await expect(prediction).toContainText('Prediction grid at model step 0.');
-    const hues = () => canvas.evaluate((node: HTMLCanvasElement) => {
-        const context = node.getContext('2d')!;
-        return [[0.99, 0.01], [0.01, 0.99]].map(([x, y]) => {
-            const [red, , blue, alpha] = context.getImageData(Math.floor(x * node.width), Math.floor(y * node.height), 1, 1).data;
-            return { difference: red - blue, alpha };
-        });
-    });
-    await expect.poll(async () => (await hues()).map(({ alpha }) => alpha)).toEqual([255, 255]);
-    const [initialOrange, initialBlue] = await hues();
-    expect(initialOrange).toEqual(initialBlue);
-    const loss = prediction.locator('.atelier-metrics > div').filter({ hasText: 'Training loss' }).locator('dd');
-    await expect(loss).toContainText('0.6931');
-
-    const step = page.getByRole('button', { name: 'Run one training step' });
-    for (let count = 1; count <= 3; count++) {
-        await step.click();
-        await expect(transport(page)).toHaveAttribute('data-model-step', String(count));
-    }
-    await expect(prediction).toContainText('Prediction grid at model step 3.');
-    await expect(prediction).toContainText('Full evaluation at step 3.');
-    expect(Number.parseFloat(await loss.innerText())).toBeLessThan(0.6931);
-    await expect.poll(async () => {
-        const [orange, blue] = await hues();
-        return Math.min(orange.difference - initialOrange.difference, initialBlue.difference - blue.difference);
-    }).toBeGreaterThan(20);
-    expect(await identity(page)).toMatchObject({ url: applied.url, generation: applied.generation, step: '3' });
+    const status = page.locator('.atelier-learning-status');
+    await expect(status).toHaveText('It has not tried yet. Press play.');
+    await page.getByRole('button', { name: 'Play training', exact: true }).click();
+    await expect(status).toHaveText('Got it.');
+    expect(Number(await transport(page).getAttribute('data-model-step'))).toBeLessThanOrEqual(1500);
 });
 
-test('paused scientific evidence, checkpoints, records and code preference survive all navigation and guidance', async ({ page }) => {
+test('paused scientific evidence, checkpoints, records and code preference survive all navigation', async ({ page }) => {
     await page.goto('./');
     await ready(page);
     await applyPreset(page, RECIPES.xor.title);
@@ -287,98 +220,63 @@ test('paused scientific evidence, checkpoints, records and code preference survi
     await history.getByRole('button', { name: 'Save current run' }).click();
     await expect(history.getByRole('article')).toHaveCount(1);
     const records = await page.evaluate(key => localStorage.getItem(key), MEMORY_KEY);
-    await page.getByRole('button', { name: 'Playground', exact: true }).click();
-    const learningPanel = page.getByRole('tabpanel', { name: 'Learning progress' });
-    await expect(learningPanel).toBeVisible();
     const before = await identity(page);
-    await utility(page, 'Session checkpoints');
     const slider = page.getByRole('slider', { name: 'Checkpoint timeline' });
     const readCheckpoint = () => slider.evaluate((input: HTMLInputElement) => ({
         max: input.max, value: input.value, label: input.getAttribute('aria-valuetext'),
     }));
     const checkpoint = await readCheckpoint();
     expect(Number(checkpoint.max)).toBeGreaterThanOrEqual(1);
-    await page.keyboard.press('Escape');
-    await utility(page, 'Export / import');
-    const exports = page.getByRole('dialog', { name: 'Export / import' });
-    const code = exports.getByRole('tab', { name: 'Code', exact: true });
-    const numpy = exports.getByRole('tab', { name: 'NumPy', exact: true });
-    await code.click();
+    await lab(page, 'Code');
+    const numpy = page.getByRole('tab', { name: 'NumPy', exact: true });
     await numpy.click();
-    await page.keyboard.press('Escape');
-    const views = page.getByRole('tablist', { name: 'Experiment workspace' });
-    for (const mode of ['beginner', 'explore', 'lab']) {
-        await test.step(`Preserves the paused experiment with ${mode} guidance`, async () => {
-            await utility(page, 'Guidance');
-            const density = page.getByRole('combobox', { name: 'Explanation density' });
-            await density.selectOption(mode);
-            await expect(density).toHaveValue(mode);
-            await page.keyboard.press('Escape');
-            for (const view of ['Setup', 'Network', 'Inspect', 'Results'] as const) {
-                await views.getByRole('tab', { name: view, exact: true }).click();
-                await expect(page.getByRole('tabpanel', { name: view, exact: true })).toBeVisible();
-                expect(await identity(page)).toEqual(before);
-            }
-            await utility(page, 'Export / import');
-            await expect(code).toHaveAttribute('aria-selected', 'true');
-            await expect(numpy).toHaveAttribute('aria-selected', 'true');
-            await page.keyboard.press('Escape');
-            await utility(page, 'Session checkpoints');
-            expect(await readCheckpoint()).toEqual(checkpoint);
-            await page.keyboard.press('Escape');
-            await expect(learningPanel).toBeVisible();
-            await expectEvidence(page, paused + 1);
-            expect(await page.evaluate(key => localStorage.getItem(key), MEMORY_KEY)).toBe(records);
-        });
+    for (const section of ['Setup', 'Numbers', 'Under the hood', 'Saved', 'Code'] as const) {
+        await lab(page, section);
+        await expect(page.getByRole('tabpanel', { name: section, exact: true })).toBeVisible();
+        expect(await identity(page)).toEqual(before);
+        await play(page);
+        await expect(page.getByRole('complementary', { name: 'Lab' })).toBeHidden();
+        expect(await identity(page)).toEqual(before);
     }
+    await lab(page, 'Code');
+    await expect(numpy).toHaveAttribute('aria-selected', 'true');
+    await lab(page, 'Saved');
+    expect(await readCheckpoint()).toEqual(checkpoint);
+    await learning(page);
+    await expectEvidence(page, paused + 1);
+    expect(await page.evaluate(key => localStorage.getItem(key), MEMORY_KEY)).toBe(records);
 });
 
 for (const { width, zoom, label } of [
     { width: 390, zoom: 1, label: 'at compact width' },
     { width: 1280, zoom: 2, label: 'at 200% document zoom' },
 ]) {
-    test(`Network, Results and Export expose named panels by keyboard ${label}`, async ({ page, browserName }) => {
+    test(`Lab sections and code formats expose named panels by keyboard ${label}`, async ({ page, browserName }) => {
         await page.setViewportSize({ width, height: 900 });
         await page.goto('./');
         await ready(page);
         await page.evaluate((value) => { document.documentElement.style.zoom = String(value); }, zoom);
 
         const tabKey = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
-        const workspaceTabs = page.getByRole('tablist', { name: 'Experiment workspace' });
-        const networkTabs = page.getByRole('tablist', { name: 'Network regions' });
-        await expectLinkedPanels(workspaceTabs, 'workspace', ['setup', 'network', 'results', 'inspect'], 'network');
-        await expectLinkedPanels(networkTabs, 'network-region', ['network', 'data', 'prediction'], 'network');
-        await networkTabs.getByRole('tab', { name: 'Network' }).press('ArrowRight');
-        await expect(networkTabs.getByRole('tab', { name: 'Data' })).toBeFocused();
-        await expectLinkedPanels(networkTabs, 'network-region', ['network', 'data', 'prediction'], 'data');
+        const sections = ['setup', 'numbers', 'hood', 'saved', 'code'];
+        await page.getByRole('button', { name: 'Lab', exact: true }).press('Enter');
+        const tabs = labTabs(page);
+        await expectLinkedPanels(tabs, 'lab', sections, 'setup');
+        await tabs.getByRole('tab', { name: 'Setup' }).press('ArrowRight');
+        await expect(tabs.getByRole('tab', { name: 'Numbers' })).toBeFocused();
+        await expectLinkedPanels(tabs, 'lab', sections, 'numbers');
+        await expect(page.getByRole('tabpanel', { name: 'Numbers' }).getByRole('region', { name: 'Current run' })).toBeVisible();
+        await page.keyboard.press('End');
+        await expect(tabs.getByRole('tab', { name: 'Code' })).toBeFocused();
+        await expectLinkedPanels(tabs, 'lab', sections, 'code');
+        const formats = page.getByRole('tablist', { name: 'Code format' });
+        await formats.getByRole('tab').first().press('End');
+        await expect(formats.getByRole('tab').last()).toBeFocused();
+        await expect(formats.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true');
         await page.keyboard.press(tabKey);
-        await expect(page.getByRole('tabpanel', { name: 'Data' })).toBeFocused();
-
-        await workspaceTabs.getByRole('tab', { name: 'Network' }).press('ArrowRight');
-        const resultsTabs = page.getByRole('tablist', { name: 'Results views' });
-        await expectLinkedPanels(resultsTabs, 'results', ['boundary', 'learning', 'errors'], 'boundary');
-        await resultsTabs.getByRole('tab', { name: 'Prediction' }).press('ArrowRight');
-        await expect(resultsTabs.getByRole('tab', { name: 'Learning progress' })).toBeFocused();
-        await expectLinkedPanels(resultsTabs, 'results', ['boundary', 'learning', 'errors'], 'learning');
-        const learningPanel = page.getByRole('tabpanel', { name: 'Learning progress' });
-        await expect(learningPanel.getByRole('region', { name: 'Current run' })).toBeVisible();
-        await page.keyboard.press(tabKey);
-        await expect(learningPanel).toBeFocused();
-
-        await page.getByRole('button', { name: 'Utilities' }).press('Enter');
-        await page.getByRole('menuitem', { name: 'Export / import' }).press('Enter');
-        const dialog = page.getByRole('dialog', { name: 'Export / import' });
-        const exportTabs = dialog.getByRole('tablist', { name: 'Export type' });
-        await expectLinkedPanels(exportTabs, 'export', ['setup', 'code'], 'setup');
-        await exportTabs.getByRole('tab', { name: 'Setup & sharing' }).press('ArrowRight');
-        await expect(exportTabs.getByRole('tab', { name: 'Code' })).toBeFocused();
-        await expectLinkedPanels(exportTabs, 'export', ['setup', 'code'], 'code');
-        const codePanel = dialog.getByRole('tabpanel', { name: 'Code', exact: true });
-        await expect(codePanel.getByRole('tablist', { name: 'Code format' })).toBeVisible();
-        await page.keyboard.press(tabKey);
-        await expect(codePanel).toBeFocused();
-        await page.keyboard.press('Escape');
-        await expect(dialog).toBeHidden();
+        await expect(page.locator('.code-export-panel [role=tabpanel]')).toBeFocused();
+        await page.getByRole('button', { name: 'Close Lab' }).press('Enter');
+        await expect(page.getByRole('region', { name: 'Network', exact: true })).toBeVisible();
     });
 }
 
@@ -393,7 +291,8 @@ for (const width of [1440,1401,1280,950,901,800,390,320]) {
                 return { name:control.getAttribute('aria-label') ?? control.textContent, contained:rect.left>=box.left-1 && rect.right<=box.right+1 && rect.top>=box.top-1 && rect.bottom<=box.bottom+1, inViewport:rect.left>=-1 && rect.right<=innerWidth+1, height:rect.height };
             });
         });
-        expect(controls.length).toBe(6);
+        // Play, Lab, Share and More.
+        expect(controls.length).toBe(4);
         expect(controls.filter(control=>!control.contained||!control.inViewport||control.height<44)).toEqual([]);
     });
 }
@@ -413,7 +312,7 @@ for (const width of [1280,390,320]) {
         await page.setViewportSize({ width,height:844 });
         await load(page);
         const before = await identity(page);
-        await utility(page,'Shortcuts & help');
+        await menu(page, 'Shortcuts & help');
         const dialog = page.getByRole('dialog',{name:'Shortcuts & help'});
         await expect(dialog.locator('kbd')).toHaveCount(3);
         const concepts = dialog.getByRole('region',{name:'Concept library'});
@@ -428,7 +327,7 @@ for (const width of [1280,390,320]) {
             await expect(details.locator('div')).toBeHidden();
         }
         await page.keyboard.press('Escape');
-        await expect(page.getByRole('button',{name:'Utilities',exact:true})).toBeFocused();
+        await expect(page.getByRole('button',{name:'More',exact:true})).toBeFocused();
         expect(await identity(page)).toEqual(before);
     });
 }
@@ -438,15 +337,14 @@ for (const width of [320,390]) test.describe(`${width}px touch controls`,()=>{
     test('graph, results, diagnostics, lessons and utilities remain reachable',async({page})=>{
         await load(page);
         const before = await identity(page);
-        await workspace(page,'Network');
-        for (const name of ['Zoom out graph','Zoom in graph','Fit graph to view','Show all edges','Show only strong edges','Show positive edges','Show negative edges']) {
+        await lab(page,'Under the hood');
+        for (const name of ['Weights','Activations','Show all edges','Show only strong edges','Show positive edges','Show negative edges']) {
             const button = page.getByRole('button',{name,exact:true});
             await button.scrollIntoViewIfNeeded();
             await touchTarget(button);
             await button.tap();
         }
-        await workspace(page,'Results');
-        await page.getByRole('tab',{name:'Prediction',exact:true}).tap();
+        await lab(page, 'Numbers');
         const overlays=page.getByLabel('Decision overlay controls',{exact:true});
         for(const name of ['Output','Uncertain','Errors','Split']) {
             const button=overlays.getByRole('button',{name,exact:true});
@@ -455,19 +353,17 @@ for (const width of [320,390]) test.describe(`${width}px touch controls`,()=>{
             await button.tap();
             await expect(button).toHaveAttribute('aria-pressed','true');
         }
-        await workspace(page,'Inspect');
+        await lab(page, 'Under the hood');
         for(const name of ['Trace','Activations','Gradients']) {
             const tab=page.getByRole('tab',{name,exact:true});
             await touchTarget(tab);await tab.tap();
         }
-        await utility(page,'Export / import');
-        await page.getByRole('tab',{name:'Code',exact:true}).tap();
+        await lab(page, 'Code');
         const formats=page.getByRole('tablist',{name:'Code format'}).getByRole('tab');
         for(const format of await formats.all()){await touchTarget(format);await format.tap();}
-        await page.getByRole('button',{name:'Close Export / import',exact:true}).tap();
-        await page.getByRole('button',{name:'Lessons',exact:true}).tap();
+        await menu(page, 'Lessons');
         await expect(page.getByRole('heading',{name:'Learn by experimenting'})).toBeVisible();
-        await workspace(page,'Network');
+        await play(page);
         expect(await identity(page)).toEqual(before);
         expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     });

@@ -4,7 +4,6 @@
 import { memo } from 'react';
 import { InspectionPanelView } from './inspection/InspectionPanelView.tsx';
 import { useInspectionPanelController } from './inspection/useInspectionPanelController.ts';
-import { useAudienceGuidanceLevel } from '../../hooks/useAudienceGuidanceLevel.ts';
 
 import { useLayoutStore } from '../../store/useLayoutStore.ts';
 import { useTrainingStore } from '../../store/useTrainingStore.ts';
@@ -14,6 +13,5 @@ export const InspectionPanel = memo(function InspectionPanel({ onPause }: { onPa
     const onTabChange = useLayoutStore((state) => state.setInspectTab);
     const running = useTrainingStore((state) => state.status === 'running');
     const controller = useInspectionPanelController();
-    const guidanceLevel = useAudienceGuidanceLevel();
-    return <InspectionPanelView {...controller} guidanceLevel={guidanceLevel} tab={tab} onTabChange={onTabChange} running={running} onPause={onPause} />;
+    return <InspectionPanelView {...controller} tab={tab} onTabChange={onTabChange} running={running} onPause={onPause} />;
 });

@@ -21,7 +21,7 @@ const CONFIG_SOURCE_LABELS: Record<Exclude<ConfigChangeSource, null>, string> = 
 };
 
 function formatPauseReason(reason: PauseReason): string {
-    if (reason === 'manual') return 'Paused manually';
+    if (reason === 'manual') return 'Paused';
     if (reason === 'error') return 'Stopped by an error';
     return `Stopped: ${reason}`;
 }

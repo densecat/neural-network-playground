@@ -4,8 +4,6 @@ import {
     NetworkGraphCanvas,
     classifyNeuronActivity,
     computeChangedEdgeKeys,
-    formatArchitectureStory,
-    getCapacityLabel,
 } from './NetworkGraphCanvas.tsx';
 import {
     resetFrameBuffer,
@@ -89,6 +87,8 @@ describe('NetworkGraphCanvas', () => {
         useLayoutStore.setState({
             activeLessonId: null,
             activeLessonStepIndex: null,
+            graphView: 'weights',
+            edgeFilter: 'all',
         });
         installPreparedForTest(BASE_PREPARED);
         updateCompiledForTest((compiled) => ({
@@ -181,21 +181,6 @@ describe('NetworkGraphCanvas', () => {
         expect(graph).toHaveAttribute('aria-describedby', 'network-graph-desc');
     });
 
-    it('renders architecture story and capacity badge inside the graph', () => {
-        updateCompiledForTest((compiled) => ({
-            ...compiled,
-            network: { ...compiled.network, hiddenLayers: [4, 4] },
-        }));
-
-        render(<NetworkGraphCanvas />);
-
-        const summary = screen.getByLabelText('Architecture summary');
-        const story = screen.getByText('X₁, X₂ -> [4] -> [4] -> 1 output');
-        expect(summary).toContainElement(story);
-        expect(screen.getByText('Moderate capacity')).toBeInTheDocument();
-        expect(summary.querySelector('.network-graph-summary__hint')).toHaveTextContent('Gaussian blobs');
-    });
-
     it('describes approved multiclass output shapes without scalar copy', () => {
         installPreparedForTest(MULTICLASS_PREPARED);
         updateCompiledForTest((compiled) => ({
@@ -205,32 +190,9 @@ describe('NetworkGraphCanvas', () => {
 
         const { container } = render(<NetworkGraphCanvas />);
 
-        expect(screen.getByText('X₁, X₂ -> [4] -> [4] -> 3 outputs (softmax)')).toBeInTheDocument();
         expect(container.querySelector('#network-graph-desc')).toHaveTextContent(
             '3 outputs. Hidden activation: tanh. Output activation: softmax.',
         );
-    });
-
-    it('shows dataset topology hints only for clear mismatches', () => {
-        updateCompiledForTest((compiled) => ({
-            ...compiled,
-            data: { ...compiled.data, dataset: 'xor' },
-            network: { ...compiled.network, hiddenLayers: [] },
-        }));
-
-        const { rerender } = render(<NetworkGraphCanvas />);
-
-        expect(screen.getByText('XOR is not linearly separable, so add a hidden layer before training.')).toBeInTheDocument();
-
-        act(() => {
-            updateCompiledForTest((compiled) => ({
-                ...compiled,
-                network: { ...compiled.network, hiddenLayers: [4] },
-            }));
-        });
-        rerender(<NetworkGraphCanvas />);
-
-        expect(screen.queryByText('XOR is not linearly separable, so add a hidden layer before training.')).not.toBeInTheDocument();
     });
 
     it('clears any active tooltip when the pointer leaves the canvas', () => {
@@ -244,45 +206,35 @@ describe('NetworkGraphCanvas', () => {
         expect(container.querySelector('.network-tooltip')).toBeNull();
     });
 
-    it('attaches graph viewport controls and mode toggle to one toolbar surface', () => {
+    it('names each layer in plain words', () => {
+        updateCompiledForTest((compiled) => ({
+            ...compiled,
+            network: { ...compiled.network, hiddenLayers: [4, 1] },
+        }));
         const { container } = render(<NetworkGraphCanvas />);
-
-        const toolbar = screen.getByRole('toolbar', { name: 'Network graph toolbar' });
-        expect(toolbar).toHaveClass('network-graph-toolbar');
-        expect(toolbar?.querySelector('.network-graph-controls')).not.toBeNull();
-        expect(toolbar?.querySelector('.network-graph-mode-toggle')).not.toBeNull();
-
-        const zoomLabel = container.querySelector('.network-graph-controls__zoom');
-        const initialZoom = zoomLabel?.textContent;
-        expect(initialZoom).toMatch(/^\d+%$/);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Zoom in graph' }));
-
-        expect(zoomLabel?.textContent).not.toBe(initialZoom);
-        expect(screen.getByRole('button', { name: 'Fit graph to view' })).toBeInTheDocument();
-
-        const activations = screen.getByRole('button', { name: 'Activations' });
-        fireEvent.click(activations);
-
-        expect(activations).toHaveAttribute('aria-pressed', 'true');
+        const labels = [...container.querySelectorAll('.network-graph-layer-labels span')].map((label) => label.textContent);
+        expect(labels).toEqual(['Inputs', '4 neurons', '1 neuron', 'Output']);
     });
 
-    it('renders an edge legend and can filter to strong weights', () => {
-        const { container } = render(<NetworkGraphCanvas />);
-
-        expect(container.querySelector('.network-graph-legend')).not.toBeNull();
-        fireEvent.click(container.querySelector('button[aria-label="Show only strong edges"]')!);
-
-        expect(container.querySelector('button[aria-label="Show only strong edges"]')).toHaveAttribute('aria-pressed', 'true');
-    });
-
-    it('renders topology view mode controls', () => {
+    it('draws only the edges that the Lab asks for', () => {
+        updateCompiledForTest((compiled) => ({ ...compiled, network: { ...compiled.network, hiddenLayers: [2] } }));
+        updateFrameBuffer({
+            weights: new Float32Array([0.3, -0.5, 1.7, -0.2, 0.9, -2.4]),
+            biases: new Float32Array([0.1, -0.1, 0.05]),
+            weightLayout: { layerSizes: [2, 2, 1] },
+        });
+        act(() => useTrainingStore.setState(getFrameVersions()));
+        const curve = vi.fn();
+        vi.stubGlobal('Path2D', class { moveTo() {} lineTo() {} closePath() {} arc() {} bezierCurveTo = curve; });
         render(<NetworkGraphCanvas />);
-
-        const activations = screen.getByRole('button', { name: 'Activations' });
-        fireEvent.click(activations);
-
-        expect(activations).toHaveAttribute('aria-pressed', 'true');
+        const edges = (change: () => void) => { curve.mockClear(); act(change); return curve.mock.calls.length; };
+        const { setEdgeFilter } = useLayoutStore.getState();
+        const strong = edges(() => setEdgeFilter('strong'));
+        const negative = edges(() => setEdgeFilter('negative'));
+        const all = edges(() => setEdgeFilter('all'));
+        vi.unstubAllGlobals();
+        // Neuron outlines are curves too, and the same in every case.
+        expect([negative - strong, all - strong]).toEqual([1, 4]);
     });
 
     it('keeps architecture edit controls out of the topology stage', () => {
@@ -298,7 +250,7 @@ describe('NetworkGraphCanvas', () => {
         expect(screen.queryByRole('button', { name: /Add hidden layer/i })).not.toBeInTheDocument();
     });
 
-    it('renders active network lesson copy and a ghost layer hint', () => {
+    it('shows where a lesson wants a hidden layer', () => {
         updateCompiledForTest((compiled) => ({
             ...compiled,
             network: { ...compiled.network, hiddenLayers: [] },
@@ -310,7 +262,6 @@ describe('NetworkGraphCanvas', () => {
 
         render(<NetworkGraphCanvas />);
 
-        expect(screen.getByText('Two hidden layers let the network combine simple bends into the corners needed for XOR.')).toBeInTheDocument();
         expect(screen.getByText('Add hidden layer here')).toBeInTheDocument();
     });
 });
@@ -354,13 +305,27 @@ describe('NetworkGraphCanvas fit and refit', () => {
     function setHidden(hiddenLayers: number[]) {
         updateCompiledForTest((compiled) => ({ ...compiled, network: { ...compiled.network, hiddenLayers } }));
     }
-    const zoomText = (root: HTMLElement) => root.querySelector('.network-graph-controls__zoom')!.textContent;
+    const nodeWidth = (root: HTMLElement) => Number.parseFloat(root.querySelector<HTMLElement>('[data-neuron-key="1:0"]')!.style.width);
+    const wheel = (root: HTMLElement, deltaY: number) => fireEvent.wheel(root.querySelector('.network-graph-plot > canvas')!, { deltaY });
+    const controls = () => screen.queryByRole('group', { name: 'Graph view controls' });
     const nodeLeft = (root: HTMLElement, key: string) => {
         const style = root.querySelector<HTMLElement>(`[data-neuron-key="${key}"]`)!.style;
         return Number.parseFloat(style.left) + Number.parseFloat(style.width) / 2;
     };
     const plotMin = (root: HTMLElement) => root.querySelector<HTMLElement>('.network-graph-container')!
         .style.getPropertyValue('--graph-plot-min');
+
+    it('offers zoom buttons only while part of the network is out of view or the view was changed', () => {
+        const { container } = render(<NetworkGraphCanvas />);
+        resize(800, 400);
+        expect(controls()).toBeNull();
+        wheel(container, -100);
+        fireEvent.click(screen.getByRole('button', { name: 'Fit graph to view' }));
+        expect(controls()).toBeNull();
+        act(() => setHidden([8, 8, 8, 8, 8, 8]));
+        resize(358, 288);
+        expect(controls()).not.toBeNull();
+    });
 
     it('refits an untouched view when the plot is resized', () => {
         const { container } = render(<NetworkGraphCanvas />);
@@ -375,12 +340,17 @@ describe('NetworkGraphCanvas fit and refit', () => {
     it('keeps a manual zoom across resizes until Fit is used', () => {
         const { container } = render(<NetworkGraphCanvas />);
         resize(800, 400);
-        fireEvent.click(screen.getByRole('button', { name: 'Zoom in graph' }));
-        expect(zoomText(container)).toBe('125%');
+        const fittedWidth = nodeWidth(container);
+        wheel(container, -100);
+        expect(nodeWidth(container)).toBe(fittedWidth * 1.25);
         resize(358, 288);
-        expect(zoomText(container)).toBe('125%');
+        const zoomedWidth = nodeWidth(container);
+        fireEvent.click(screen.getByRole('button', { name: 'Zoom out graph' }));
+        expect(nodeWidth(container)).toBeLessThan(zoomedWidth);
+        fireEvent.click(screen.getByRole('button', { name: 'Zoom in graph' }));
+        expect(nodeWidth(container)).toBe(zoomedWidth);
         fireEvent.click(screen.getByRole('button', { name: 'Fit graph to view' }));
-        expect(zoomText(container)).not.toBe('125%');
+        expect(nodeWidth(container)).toBeLessThan(zoomedWidth);
         const fitted = nodeLeft(container, '0:0');
         resize(800, 400);
         expect(nodeLeft(container, '0:0')).not.toBe(fitted);
@@ -390,14 +360,14 @@ describe('NetworkGraphCanvas fit and refit', () => {
         setHidden([8, 8, 8, 8, 8, 8]);
         const { container } = render(<NetworkGraphCanvas />);
         resize(358, 544);
-        expect(zoomText(container)).toBe('80%');
+        const smallest = nodeWidth(container);
         fireEvent.click(screen.getByRole('button', { name: 'Zoom out graph' }));
-        const surface = container.querySelector('.network-graph-plot > canvas')!;
+        expect(nodeWidth(container)).toBe(smallest);
         // fireEvent returns false when the handler prevented the default scroll.
-        expect(fireEvent.wheel(surface, { deltaY: 100 })).toBe(true);
+        expect(wheel(container, 100)).toBe(true);
         resize(1600, 800);
-        expect(zoomText(container)).toBe('100%');
-        expect(fireEvent.wheel(surface, { deltaY: 100 })).toBe(false);
+        expect(controls()).toBeNull();
+        expect(wheel(container, 100)).toBe(false);
     });
 
     it('keeps a manual pan across resizes', () => {
@@ -418,9 +388,10 @@ describe('NetworkGraphCanvas fit and refit', () => {
     it('refits after a topology change even when the view was adjusted', () => {
         const { container } = render(<NetworkGraphCanvas />);
         resize(800, 400);
-        fireEvent.click(screen.getByRole('button', { name: 'Zoom in graph' }));
+        wheel(container, -100);
+        expect(controls()).not.toBeNull();
         act(() => setHidden([4]));
-        expect(zoomText(container)).toBe('100%');
+        expect(controls()).toBeNull();
     });
 
     it('derives the minimum plot height from the largest layer only', () => {
@@ -447,15 +418,6 @@ describe('NetworkGraphCanvas fit and refit', () => {
 });
 
 describe('network topology helpers', () => {
-    it('formats architecture stories and capacity labels', () => {
-        expect(formatArchitectureStory(['x', 'y'], [])).toBe('x, y -> 1 output (linear)');
-        expect(formatArchitectureStory(['x', 'y'], [4, 4])).toBe('x, y -> [4] -> [4] -> 1 output');
-        expect(formatArchitectureStory(['x', 'y'], [4, 4], 3, 'softmax')).toBe('x, y -> [4] -> [4] -> 3 outputs (softmax)');
-        expect(getCapacityLabel([])).toBe('Linear model');
-        expect(getCapacityLabel([4])).toBe('Low capacity');
-        expect(getCapacityLabel([16, 17])).toBe('Overfit risk');
-    });
-
     it('classifies neuron activity from activation grids', () => {
         expect(classifyNeuronActivity(new Float32Array(20).fill(0), 'relu')).toBe('low');
         expect(classifyNeuronActivity(new Float32Array(20).fill(0.99), 'sigmoid')).toBe('saturated');

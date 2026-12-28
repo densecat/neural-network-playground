@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { applyPreset, identity, learning, ready, transport, workspace } from './atelier-helpers.ts';
+import { applyPreset, identity, learning, play, ready, transport } from './atelier-helpers';
 
 for (const recipe of ['Circle with One Hidden Layer', 'Three-Class Softmax Lab']) {
     test(`paused navigation refreshes all ${recipe} activation maps without a model update`, async ({ page }) => {
@@ -11,7 +11,7 @@ for (const recipe of ['Circle with One Hidden Layer', 'Three-Class Softmax Lab']
         await page.getByRole('button', { name: 'Run one training step' }).click();
         await expect(transport(page)).toHaveAttribute('data-model-step', '1');
         const before = await identity(page);
-        await workspace(page, 'Network');
+        await play(page);
         const hidden = page.getByRole('group', { name: 'Select a neuron' }).getByRole('button', { name: /^Hidden/ });
         await expect(hidden.first()).toHaveAttribute('data-grid-available', 'true');
         const outputs = page.getByRole('group', { name: 'Select a neuron' }).getByRole('button', { name: /^Output/ });

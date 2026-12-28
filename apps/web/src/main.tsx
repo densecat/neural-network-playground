@@ -5,6 +5,7 @@ import { E2E_FAULTS_ENABLED } from './testing/e2eFaults.ts';
 import './styles/fonts.css';
 import './styles/components.css';
 import './styles/atelier.css';
+import './styles/play.css';
 import './components/controls/exportUtilities.css';
 import './components/atelier/saved/saved.css';
 import './lessons/lessons.css';

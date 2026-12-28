@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePlaygroundStore } from '../../store/usePlaygroundStore.ts';
 import { useTrainingStore } from '../../store/useTrainingStore.ts';
-import { useAudienceGuidanceLevel } from '../../hooks/useAudienceGuidanceLevel.ts';
 import { useDecisionBoundaryModel } from './useDecisionBoundaryModel.ts';
 import { getDecisionOverlayCopy, type DecisionOverlayMode } from './decisionBoundaryModel.ts';
 
@@ -25,11 +24,10 @@ export function useDecisionBoundaryController(preference?: DecisionOverlayPrefer
     const taskKind = usePlaygroundStore((s) => s.access.status === 'ready' ? s.access.prepared.document.recipe.task.kind : null);
     const localPreference = useDecisionOverlayPreference();
     const { overlayMode, setOverlayMode } = preference ?? localPreference;
-    const guidanceLevel = useAudienceGuidanceLevel();
     const model = useDecisionBoundaryModel({ trainPoints, testPoints, showTestData, discretize, overlayMode });
     const setShowTestData = useCallback((checked: boolean) => editView((view) => ({ ...view, showTestData: checked })), [editView]);
     const setDiscretize = useCallback((checked: boolean) => editView((view) => ({ ...view, discretizeOutput: checked })), [editView]);
     const commands = useMemo(() => ({ setShowTestData, setDiscretize, setOverlayMode }), [setShowTestData, setDiscretize, setOverlayMode]);
-    return { model, taskKind, showTestData, discretize, showHelp, guidanceLevel, overlayMode, overlayCopy: getDecisionOverlayCopy(overlayMode, showTestData, discretize), commands };
+    return { model, taskKind, showTestData, discretize, showHelp, overlayMode, overlayCopy: getDecisionOverlayCopy(overlayMode, showTestData, discretize), commands };
 }
 export type DecisionBoundaryController = ReturnType<typeof useDecisionBoundaryController>;

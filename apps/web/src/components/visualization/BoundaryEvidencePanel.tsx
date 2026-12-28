@@ -9,7 +9,7 @@ const MODES: readonly [DecisionOverlayMode, string][] = [
 
 /** Detailed controls intentionally contain no canvas or second model subscription. */
 export const BoundaryEvidencePanel = memo(function BoundaryEvidencePanel({ controller }: { readonly controller: DecisionBoundaryController }) {
-    const { model, taskKind, commands, showHelp, guidanceLevel, showTestData, discretize, overlayMode, overlayCopy } = controller;
+    const { model, taskKind, commands, showHelp, showTestData, discretize, overlayMode, overlayCopy } = controller;
     const hasMap = model.kind !== 'empty' && model.kind !== 'unavailable';
     const mapShowsTest = showTestData || overlayMode === 'split';
     const hiddenTestHint = mapShowsTest ? '' : ' Test points are hidden; turn on Show test data to include them.';
@@ -19,7 +19,7 @@ export const BoundaryEvidencePanel = memo(function BoundaryEvidencePanel({ contr
         : `Map: ${mapShowsTest ? 'training and test' : 'training'} points.`;
     return <section aria-label="Prediction controls">
         <div className="precision-boundary-details">
-            {showHelp && <div className="decision-boundary-concept"><span>Decision boundary</span><ConceptHelp conceptId="decision-boundary" guidanceLevel={guidanceLevel} className="concept-help--block" /></div>}
+            {showHelp && <div className="decision-boundary-concept"><span>Decision boundary</span><ConceptHelp conceptId="decision-boundary" className="concept-help--block" /></div>}
             {model.kind !== 'empty' && model.kind !== 'unavailable' && <p>{model.provenance ? `Prediction grid at model step ${model.provenance.model.step.toLocaleString()}. A sampled field, not a full-split evaluation.` : 'Prediction grid provenance is not yet available.'}</p>}
             {hasMap && <p aria-live="polite">{population + hiddenTestHint}</p>}
             <label className="checkbox-row"><input type="checkbox" checked={showTestData} onChange={(e) => { void commands.setShowTestData(e.currentTarget.checked); }} />Show test data</label>
@@ -27,7 +27,7 @@ export const BoundaryEvidencePanel = memo(function BoundaryEvidencePanel({ contr
             <div className="decision-overlay-controls" aria-label="Decision overlay controls">
                 {MODES.filter(([mode]) => taskKind !== 'regression' || mode === 'none' || mode === 'split').map(([mode, label]) => <button key={mode} type="button" aria-pressed={overlayMode === mode} onClick={() => commands.setOverlayMode(mode)}>{label}</button>)}
             </div>
-            <p className="decision-overlay-note" aria-live="polite">{taskKind === 'regression' ? 'Continuous predictions and numerical target values. Test points use outlined markers.' : taskKind === 'multiclass-classification' && overlayMode === 'uncertainty' ? 'Winning-class confidence across all three classes; lower values indicate ambiguous regions.' : taskKind === 'multiclass-classification' && overlayMode === 'none' ? discretize ? 'Output mode shows flat winning-class regions for Class 0, Class 1, and Class 2.' : 'Output mode shows the winning class across all three classes, with color strength indicating winning-class confidence.' : overlayMode === 'misclassification' && hasMap ? '' : overlayCopy.description}</p>
+            <p className="decision-overlay-note" aria-live="polite">{taskKind === 'regression' ? 'Continuous predictions and numerical target values. Test points have a dark outline.' : taskKind === 'multiclass-classification' && overlayMode === 'uncertainty' ? 'Winning-class confidence across all three classes; lower values indicate ambiguous regions.' : taskKind === 'multiclass-classification' && overlayMode === 'none' ? discretize ? 'Output mode shows flat winning-class regions for Class 0, Class 1, and Class 2.' : 'Output mode shows the winning class across all three classes, with color strength indicating winning-class confidence.' : overlayMode === 'misclassification' && hasMap ? '' : overlayCopy.description}</p>
             {(model.kind === 'empty' || model.kind === 'unavailable') ? <p>{model.description}</p> : model.accessibleDescription !== overlayCopy.description && <p>{model.accessibleDescription}</p>}
         </div>
     </section>;

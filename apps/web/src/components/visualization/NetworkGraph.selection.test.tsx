@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PREPARED_PRESETS } from '@nn-playground/shared';
 import { usePlaygroundStore } from '../../store/usePlaygroundStore.ts';
@@ -24,7 +24,7 @@ beforeEach(() => {
     frames.resetFrameBuffer();
     usePlaygroundStore.setState({ access: { status: 'ready', prepared } });
     updateCompiledForTest((c) => ({ ...c, network: { ...c.network, hiddenLayers: [2] } }));
-    useLayoutStore.setState({ audienceMode: 'lab',  activeLessonId: null });
+    useLayoutStore.setState({ activeLessonId: null, graphView: 'weights', edgeFilter: 'all' });
     useTrainingStore.setState({ evidenceGenerationId: 7, paramsVersion: 0, neuronGridsVersion: 0, frameVersion: 0, layerStatsVersion: 0 });
     const model = { generationId: 7, revision: 10, step: 10, epoch: 1 };
     snapshot = { ...frames.getFrameBuffer(), weightLayout: { layerSizes: [2, 2, 1] }, weights: new Float32Array([0.3, -0.5, 0.7, -0.2, 0.9, -0.4]), biases: new Float32Array([0.1, -0.1, 0.05]),
@@ -69,12 +69,12 @@ describe('Network selection', () => {
         expect(details).toHaveTextContent('Activation grid not available');
         expect(details).toHaveTextContent('Weights at step 10; activation grid at step not available');
     });
-    it('does not clear selection on hover, blur, profile, disclosure, or unrelated live metrics', () => {
+    it('does not clear selection on hover, blur, drawing options, or unrelated live metrics', () => {
         render(<Harness />);
         const node = screen.getByRole('button', { name: /^Hidden 1, Neuron 2/ });
         fireEvent.click(node); fireEvent.focus(node); fireEvent.blur(node); fireEvent.pointerLeave(node);
         act(() => {
-            useLayoutStore.setState({ audienceMode: 'beginner',  });
+            useLayoutStore.setState({ graphView: 'activations', edgeFilter: 'strong' });
             useTrainingStore.setState({ frameVersion: 100, outputGridVersion: 100 });
         });
         expect(node).toHaveAttribute('aria-pressed', 'true');
@@ -100,7 +100,7 @@ describe('Network selection', () => {
     it('keeps all maximum-topology neuron targets at least 44px without overlaps', () => {
         updateCompiledForTest((c) => ({ ...c, features: { x: true, y: true, xSquared: true, ySquared: true, xy: true, sinX: true, sinY: true, cosX: true, cosY: true }, network: { ...c.network, hiddenLayers: [16,16,16,16,16,16] } }));
         const { container } = render(<Harness />);
-        fireEvent.click(screen.getByRole('button', { name: 'Zoom out graph' }));
+        fireEvent.wheel(container.querySelector('.network-graph-plot > canvas')!, { deltaY: 100 });
         const targets = [...container.querySelectorAll<HTMLButtonElement>('.network-node-target')];
         expect(targets).toHaveLength(106);
         const rectangles = targets.map((target) => ({ x: parseFloat(target.style.left), y: parseFloat(target.style.top), w: parseFloat(target.style.width), h: parseFloat(target.style.height) }));
@@ -108,17 +108,6 @@ describe('Network selection', () => {
             const a = rectangles[i]; expect(a.w).toBeGreaterThanOrEqual(44);
             for (const b of rectangles.slice(i + 1)) expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
         }
-    });
-    it('exposes zoom/fit, mode, edge filters and architecture summary', () => {
-        render(<Harness />);
-        expect(screen.getByLabelText('Architecture summary')).toBeInTheDocument();
-        const toolbar = screen.getByRole('toolbar', { name: 'Network graph toolbar' });
-        fireEvent.click(within(toolbar).getByRole('button', { name: 'Zoom in graph' }));
-        fireEvent.click(within(toolbar).getByRole('button', { name: 'Fit graph to view' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Activations' }));
-        expect(screen.getByRole('button', { name: 'Activations' })).toHaveAttribute('aria-pressed', 'true');
-        fireEvent.click(screen.getByRole('button', { name: 'Show negative edges' }));
-        expect(screen.getByRole('button', { name: 'Show negative edges' })).toHaveAttribute('aria-pressed', 'true');
     });
 });
 it('clears the selection on a new generation or architecture', () => {
@@ -153,12 +142,16 @@ it('fits the first real measured viewport, batches resize delivery, and preserve
     act(() => { deliver(330, 300); deliver(320, 300); });
     expect(queued).toHaveLength(1);
     act(() => queued.shift()!(0));
-    expect(container.querySelector('.network-graph-controls__zoom')).toHaveTextContent('89%');
-    fireEvent.click(screen.getByRole('button', { name: 'Zoom in graph' }));
-    expect(container.querySelector('.network-graph-controls__zoom')).toHaveTextContent('111%');
+    const width = () => parseFloat(container.querySelector<HTMLElement>('.network-node-target')!.style.width);
+    const fitted = width();
+    expect(screen.queryByRole('group', { name: 'Graph view controls' })).not.toBeInTheDocument();
+    fireEvent.wheel(container.querySelector('.network-graph-plot > canvas')!, { deltaY: -100 });
+    const zoomed = width();
+    expect(zoomed).toBeGreaterThan(fitted);
     const paints = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.calls.length;
     act(() => { deliver(320.3, 300.3); queued.shift()!(0); });
     expect(vi.mocked(HTMLCanvasElement.prototype.getContext).mock.calls.length).toBe(paints);
     act(() => { deliver(600, 400); queued.shift()!(0); });
-    expect(container.querySelector('.network-graph-controls__zoom')).toHaveTextContent('111%');
+    expect(width()).toBe(zoomed);
+    expect(screen.getByRole('button', { name: 'Fit graph to view' })).toBeInTheDocument();
 });

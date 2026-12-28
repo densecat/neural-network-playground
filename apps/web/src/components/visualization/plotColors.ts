@@ -1,5 +1,7 @@
 /** Scientific class identity stays fixed across plots; theme changes affect surface contrast. */
 export const CLASS_COLORS = ['#3984BD', '#DF633B', '#4D9568'] as const;
+/** Plain names on Play. The Lab keeps the exact terms: Class 0, 1 and 2, in this order. */
+export const CLASS_NAMES = ['Blue', 'Orange', 'Green'] as const;
 export const CLASS_RGB = [[57,132,189],[223,99,59],[77,149,104]] as const;
 export function hexRgb(value: string): readonly number[] {
     const match = /^#([\da-f]{6})$/i.exec(value);
