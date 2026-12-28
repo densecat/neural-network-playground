@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { EvaluationPoint } from '@nn-playground/shared';
 import type { TrainingHook } from '../../hooks/useTraining.ts';
 import { metricHistoryBuffer } from '../../store/metricHistoryBuffer.ts';
@@ -65,7 +65,17 @@ export function PlayBar({ training }: { training: TrainingHook }) {
     const running = status === 'running';
     const blocked = unavailableReason !== null;
     const branchFinished = branchComplete && pauseReason === 'max-steps';
-    return <section className="play-bar" aria-label="Training controls" data-status={status} data-model-step={model?.step ?? 0} data-model-generation={model?.generationId} data-model-revision={model?.revision} data-lesson-target="transport">
+    const bar = useRef<HTMLElement>(null);
+    // Sticky footers and scrolling to a focused field must clear the bar, whose height depends on the browser's fonts.
+    useLayoutEffect(() => {
+        const element = bar.current;
+        if (!element || typeof ResizeObserver === 'undefined') return;
+        const root = document.documentElement;
+        const observer = new ResizeObserver(() => root.style.setProperty('--play-bar-height', `${element.offsetHeight}px`));
+        observer.observe(element);
+        return () => { observer.disconnect(); root.style.removeProperty('--play-bar-height'); };
+    }, []);
+    return <section ref={bar} className="play-bar" aria-label="Training controls" data-status={status} data-model-step={model?.step ?? 0} data-model-generation={model?.generationId} data-model-revision={model?.revision} data-lesson-target="transport">
         <div className="play-bar-buttons">
             <button type="button" className="atelier-primary play-button" aria-label={running ? 'Pause training' : 'Play training'} disabled={!running && (blocked || branchComplete)} onClick={running ? training.pause : training.play}><Icon name={running ? 'pause' : 'play'} size={24} /></button>
             <button type="button" className="atelier-icon-button" aria-label="Run one training step" title="One step" disabled={running || blocked || branchComplete} onClick={training.step}><Icon name="step" /></button>

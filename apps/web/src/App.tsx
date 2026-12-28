@@ -168,7 +168,7 @@ function AtelierShell() {
             regression={regression} onSection={openLab} onClose={() => leaveSetup(() => { useLayoutStore.getState().closeLab(); document.querySelector<HTMLElement>('[aria-controls="lab"]')?.focus(); })} onTryVariation={tryVariation} />
     </div>;
     const lessonHost = (lessonsVisited || !onPlayground) && <div key="lesson" ref={lessonHostRef} className={lessonAbove ? 'atelier-lesson-host atelier-lesson-host--above' : 'atelier-lesson-host'} hidden={onPlayground && !activeLessonId}><OptionalView title="Lessons unavailable"><GuidedLessonPanel onNavigate={requestGuardedNavigation} onReset={stableReset} onHighlightChange={setLessonHighlight} /></OptionalView></div>;
-    return <div className="atelier" data-destination={destination} data-lab={lab ?? undefined} data-short-viewport={viewport.short || undefined} ref={backgroundRef} data-lesson-highlight={lessonHighlight ?? undefined}>
+    return <div className="atelier" data-destination={destination} data-lab={lab ?? undefined} data-short-viewport={viewport.short || undefined} data-bar={viewport.width < 360 ? 'tiny' : viewport.compact ? 'phone' : viewport.width < 900 ? 'tablet' : undefined} ref={backgroundRef} data-lesson-highlight={lessonHighlight ?? undefined}>
         <a className="skip-link" href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>Skip to main content</a>
         <TrainingAnnouncements />
         <AtelierHeader destination={destination} labOpen={lab !== null}

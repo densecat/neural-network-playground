@@ -12,12 +12,12 @@
 .atelier .play-bar .play-button {display:grid;place-items:center;width:56px;height:56px;padding:0;border-radius:50%}
 .play-bar select {min-height:44px;padding:8px;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:3px}
 /* Focus and scrolling to a part must clear the sticky bar. */
-@media (min-height:601px) {html {scroll-padding-bottom:96px}}
+@media (min-height:601px) {html {scroll-padding-bottom:calc(var(--play-bar-height,77px) + 20px)}}
 /* Every value has a fixed width, so training never moves a neighbour. */
 .play-score {display:flex;flex-direction:column-reverse;margin:0;width:200px}
 .play-score dd {margin:0;font-size:32px;line-height:36px;font-weight:650;letter-spacing:-1px;font-variant-numeric:tabular-nums}
 .play-score dt,.play-curve figcaption,.play-progress {font-size:14px;line-height:20px;color:var(--text-secondary)}
-.play-curve {margin:0;min-width:0}
+.play-curve {margin:0;min-width:0;white-space:nowrap}
 .play-curve svg {display:block;width:100%;height:36px}
 .play-progress {text-align:right;font-variant-numeric:tabular-nums}
 .play-progress p {margin:0;min-height:20px}
@@ -54,6 +54,8 @@
 .lab-head .atelier-tabs button {font-size:14px;min-height:52px}
 .atelier .lab-head .atelier-icon-button {border-color:transparent}
 .lab-section {padding:20px;min-width:0}
+/* A focused control must clear the sticky section tabs. */
+.lab-section :is(input,select,button,summary,a,[tabindex]) {scroll-margin-top:64px}
 .lab-section>h2,.network-view h2 {font-size:18px;font-weight:600;margin:32px 0 12px}
 .lab-section>h2:first-child,.network-view h2 {margin-top:0}
 .network-view {margin-bottom:32px;font-size:14px}
@@ -72,25 +74,24 @@
   .atelier .atelier-header-end button {padding:8px 10px}
   .play-title {width:max-content;max-width:100%;margin:0 auto}
   .play-title h2 {margin-bottom:4px}
-  .play-bar {grid-template-columns:auto minmax(0,1fr);gap:4px 16px;padding:8px 16px max(8px,env(safe-area-inset-bottom))}
-  .play-bar-buttons {gap:4px}
-  .play-bar select {width:62px}
-  /* Buttons and progress share the first row; the score and the curve share the second. */
-  .play-bar {grid-template-columns:repeat(4,auto) minmax(0,1fr)}
-  .play-bar-buttons {grid-column:1/5;grid-row:1}
-  .play-progress {grid-column:5;grid-row:1;font-size:12px}
-  .play-score {grid-column:1/4;grid-row:2}
-  .play-curve {grid-column:4/-1;grid-row:2}
-  .play-progress p[role=status] {line-height:16px;max-height:32px;overflow:hidden}
-  .play-score {width:176px}
-  .play-score dd {font-size:26px;line-height:30px}
-  .play-score dt,.play-curve figcaption {font-size:12px;line-height:18px}
-  .play-curve svg {height:30px}
   .lab {border:0}
   .lab-head {padding:0}.lab-head .atelier-tabs {gap:4px}.lab-head .atelier-tabs button {font-size:13px}
   .lab-section {padding:16px 0}
 }
-@container atelier (max-width:359px) {
-  .play-progress {grid-column:1/-1;grid-row:3;display:flex;justify-content:space-between}
-}
-@container atelier (min-width:760px) and (max-width:899px) {.play-bar {gap:8px 16px;padding-inline:24px;grid-template-columns:auto auto minmax(60px,1fr) 130px}}
+/* The play bar follows data-bar, not a container query: Safari measures containers without document zoom. */
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-bar {grid-template-columns:auto minmax(0,1fr);gap:4px 16px;padding:8px 16px max(8px,env(safe-area-inset-bottom))}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-bar-buttons {gap:4px}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-bar select {width:62px}
+/* Buttons and progress share the first row; the score and the curve share the second. */
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-bar {grid-template-columns:repeat(4,auto) minmax(0,1fr)}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-bar-buttons {grid-column:1/5;grid-row:1}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-progress {grid-column:5;grid-row:1;font-size:12px}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-score {grid-column:1/4;grid-row:2}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-curve {grid-column:4/-1;grid-row:2}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-progress p[role=status] {line-height:16px;max-height:32px;overflow:hidden}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-score {width:176px}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-score dd {font-size:26px;line-height:30px}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-bar :is(.play-score dt,.play-curve figcaption) {font-size:12px;line-height:18px}
+.atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-curve svg {height:30px}
+.atelier[data-bar="tiny"] .play-progress {grid-column:1/-1;grid-row:3;display:flex;justify-content:space-between}
+.atelier[data-bar="tablet"] .play-bar {gap:8px 16px;padding-inline:16px;grid-template-columns:auto auto minmax(60px,1fr) 130px}

@@ -61,7 +61,7 @@
 @media (min-height:601px) {
     @container atelier (min-width:760px) {
         /* Above the play bar while the page scrolls; at the bottom of the Lab where that scrolls on its own. */
-        .atelier:not([data-short-viewport]) .atelier-setup .atelier-setup-footer {position:sticky;bottom:77px;z-index:5}
+        .atelier:not([data-short-viewport]) .atelier-setup .atelier-setup-footer {position:sticky;bottom:var(--play-bar-height,77px);z-index:5}
         /* Scrolling a focused control into view must clear the bar. */
         .atelier:not([data-short-viewport]) .atelier-setup>:not(footer) :is(input,select,button,summary,h2,[tabindex]) {scroll-margin-bottom:96px}
     }

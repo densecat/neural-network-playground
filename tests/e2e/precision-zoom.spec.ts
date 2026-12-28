@@ -57,6 +57,8 @@ test('phone transport and setup actions remain reachable without covering the fo
         await seed.scrollIntoViewIfNeeded();
         const [field, footer, bar] = await Promise.all([seed.boundingBox(), page.locator('.atelier-setup-footer').boundingBox(), transport(page).boundingBox()]);
         expect(field!.y + field!.height).toBeLessThanOrEqual(bar!.y + 1);
+        const tabs = (await page.locator('.lab-head').boundingBox())!;
+        expect(field!.y).toBeGreaterThanOrEqual(tabs.y + tabs.height - 1);
         expect(field).not.toBeNull();
         expect(footer).not.toBeNull();
         expect(field!.y + field!.height).toBeLessThanOrEqual(footer!.y + 1);
