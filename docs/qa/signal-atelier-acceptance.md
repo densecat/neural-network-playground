@@ -39,9 +39,10 @@ regression baselines.
 
 - Theme: initial System, live device changes, explicit choice/reload, unavailable
   storage; preserve recipe, generation, revision, step, checkpoints, saved records.
-- Layout migration: retain old key, code preference and lesson invitation; preserve
+- Layout migration: retain old key and code preference, and open old stored navigation at
+  its new place; preserve
   the experiment URL, including skip-link and local navigation.
-- Draft: across all three tabs, raw incomplete input, no silent clamp, entire
+- Draft: across every part of Setup, raw incomplete input, no silent clamp, entire
   candidate validation, unchanged/invalid/busy Apply, Cancel, stale base, exact
   worker acknowledgement, preparation and synchronization failures, guarded exit.
 - Visualization: both renderers, zero/multiclass/maximum networks, missing grids,
@@ -49,11 +50,11 @@ regression baselines.
   the sole demand writer and requests only visible artifacts.
 - Diagnostics: paused one-off requests, reachable Pause, duplicate guards, retry,
   model/sample/request invalidation, no delayed response replacing new evidence.
-- Persistence: capacity, Unicode titles, valid/rejected/legacy/incompatible records,
+- Persistence: capacity, Unicode titles, valid/rejected/legacy/incompatible records, a run saved by 2.0,
   exact pending-artifact retry/download, explicit delete, cross-tab concurrency.
 - Lessons: ten starts and completions in real worker sessions, explicit reset,
   new targets and Apply instructions, stale training evidence rejected.
-- Utilities: canonical JSON/code validators, invalid import keeps experiment,
+- Code and checkpoints: canonical JSON/code validators, invalid import keeps experiment,
   clipboard denial has selectable text, checkpoint selection does not restore.
 - Recovery: persistent worker/artifact/storage/compatibility errors, bounded copy,
   no false success or hidden destructive state changes.

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { applyPreset, lab, labTabs, learning, menu, ready, setTheme, transport } from './atelier-helpers';
 
@@ -252,6 +253,29 @@ test('a link shared from 2.0 opens its own settings, not the new starting experi
     // What 2.0 wrote for its default experiment: circle, 4 and 4 neurons, plain gradient descent at 0.03.
     await page.goto('./#v=2&r=eyJraW5kIjoibm4tcGxheWdyb3VuZC1leHBlcmltZW50IiwicmVjaXBlIjp7ImRhdGEiOnsibm9pc2UiOjAsInNhbXBsZUNvdW50IjozMDAsInNlZWQiOjQyLCJ0cmFpbkZyYWN0aW9uIjowLjV9LCJpbnB1dHMiOnsiZmVhdHVyZUlkcyI6WyJ4IiwieSJdfSwibW9kZWwiOnsiaGlkZGVuQWN0aXZhdGlvbiI6InRhbmgiLCJoaWRkZW5MYXllcnMiOls0LDRdLCJpbml0aWFsaXphdGlvbiI6InhhdmllciIsInNlZWQiOjQyfSwib2JqZWN0aXZlIjp7ImRhdGFMb3NzIjp7ImtpbmQiOiJiaW5hcnktY3Jvc3MtZW50cm9weS13aXRoLWxvZ2l0cyJ9LCJwZW5hbHR5Ijp7ImtpbmQiOiJub25lIn0sInJlZHVjdGlvbiI6Im1lYW4tcGVyLXNhbXBsZSJ9LCJ0YXNrIjp7ImRhdGFzZXQiOiJjaXJjbGUiLCJraW5kIjoiYmluYXJ5LWNsYXNzaWZpY2F0aW9uIn0sInRyYWluaW5nIjp7ImJhdGNoU2l6ZSI6MTAsImdyYWRpZW50Q2xpcHBpbmciOnsia2luZCI6Im5vbmUifSwibGVhcm5pbmdSYXRlIjowLjAzLCJvcHRpbWl6ZXIiOnsia2luZCI6InNnZCJ9LCJzY2hlZHVsZSI6eyJraW5kIjoiY29uc3RhbnQifX19LCJzY2hlbWFWZXJzaW9uIjoyLCJ2aWV3Ijp7ImRpc2NyZXRpemVPdXRwdXQiOmZhbHNlLCJzaG93VGVzdERhdGEiOmZhbHNlfX0');
     await ready(page);
+    await lab(page, 'Setup');
+    await expect(page.getByLabel('Learning rate', { exact: true })).toHaveValue('0.03');
+    await expect(page.getByRole('combobox', { name: 'Optimizer', exact: true })).toHaveValue('sgd');
+});
+
+test('a run saved by 2.0 opens in the Lab and applies its own recipe', async ({ page }) => {
+    // Written by the real 2.0 app: its default experiment, saved after two steps.
+    const stored = readFileSync(new URL('./fixtures/saved-run-2.0.json', import.meta.url), 'utf8').trim();
+    await page.addInitScript((value) => {
+        if (localStorage.getItem('nn-playground-experiment-memory-v2') === null) localStorage.setItem('nn-playground-experiment-memory-v2', value);
+    }, stored);
+    await page.goto('./');
+    await ready(page);
+    await lab(page, 'Saved');
+    const row = page.locator('.saved-runs tbody tr');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('Circle · 2-4-4-1 · SGD · step 2');
+    expect(await page.evaluate(() => localStorage.getItem('nn-playground-experiment-memory-v2'))).toBe(stored);
+    await row.locator('summary').click();
+    await row.getByRole('button', { name: 'Apply saved recipe', exact: true }).click();
+    const confirmation = page.getByRole('alertdialog', { name: 'Apply saved recipe', exact: true });
+    await confirmation.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(confirmation).toBeHidden();
     await lab(page, 'Setup');
     await expect(page.getByLabel('Learning rate', { exact: true })).toHaveValue('0.03');
     await expect(page.getByRole('combobox', { name: 'Optimizer', exact: true })).toHaveValue('sgd');
