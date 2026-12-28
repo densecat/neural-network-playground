@@ -1,26 +1,20 @@
 /* Signal Atelier. These semantic tokens are the canonical HTML, Canvas and SVG palette. */
 :root {
-  --font-sans:"Inter",system-ui,sans-serif; --font-mono:"Space Grotesk",monospace;
-  --space-2xs:4px; --space-xs:4px; --space-sm:8px; --space-md:16px; --space-lg:24px; --space-xl:32px; --space-xxl:48px;
-  --text-xl:1.25rem; --text-2xl:1.5rem; --text-3xl:2rem;
-  --color-accent:var(--color-primary); --color-accent-dim:var(--color-primary); --color-primary-dim:var(--color-primary);
-  --color-primary-glow:transparent; --color-accent-glow:transparent; --color-loading:var(--color-negative); --color-loading-glow:transparent;
-  --color-difficulty-beginner:var(--color-success); --color-difficulty-intermediate:var(--color-warning); --color-difficulty-advanced:var(--color-error);
-  --shadow-sm:none; --shadow-md:none; --shadow-lg:none; --shadow-xl:none;
-  --ease-out:cubic-bezier(.16,1,.3,1); --duration-fast:120ms; --duration-normal:200ms;
+  --font-sans:"Inter",system-ui,sans-serif; --font-mono:"Space Grotesk",monospace; --space-xs:4px; --space-sm:8px; --space-md:16px; --space-lg:24px; --space-xl:32px; --text-2xl:1.5rem;
+  --color-accent:var(--color-primary); --color-primary-dim:var(--color-primary);
+  --color-primary-glow:transparent;
+  --ease-out:cubic-bezier(.16,1,.3,1); --duration-fast:120ms;
   --bg-primary:#F7F6F2; --bg-secondary:#EFEEE9; --text-primary:#202225;
   --text-secondary:#666970; --border-color:#D7D7D2; --color-primary:#D64C28;
   --action-bg:#C74424; --action-text:#FFFFFF; --color-positive:#C74424; --color-negative:#2875AE;
   --color-success:#307449; --color-warning:#866000; --color-error:#B62F20;
-  --bg-base:var(--bg-primary); --bg-surface:var(--bg-primary); --bg-elevated:var(--bg-secondary);
-  --bg-hover:var(--bg-secondary); --bg-input:var(--bg-primary); --bg-control:var(--bg-primary);
-  --bg-overlay:var(--bg-primary); --accent:var(--color-primary); --text-on-accent:var(--action-text);
+  --bg-base:var(--bg-primary); --bg-surface:var(--bg-primary); --bg-elevated:var(--bg-secondary); --bg-input:var(--bg-primary); --bg-control:var(--bg-primary);
+  --bg-overlay:var(--bg-primary); --accent:var(--color-primary);
   --text-tertiary:var(--text-secondary); --border-subtle:var(--border-color); --border-default:var(--border-color);
-  --border-hover:var(--text-secondary); --border-focus:var(--color-primary); --text-disabled:var(--text-secondary);
-  --radius-sm:3px; --radius-md:4px; --radius-lg:4px; --radius-xl:4px;
-  --text-xs:.75rem; --text-sm:.875rem; --text-base:1rem; --text-lg:1.125rem;
-  --control-height-sm:44px; --control-height-md:44px; --control-height-lg:48px;
-  --shadow-glow:none; --shadow-glow-accent:none;
+  --border-hover:var(--text-secondary); --border-focus:var(--color-primary);
+  --radius-sm:3px; --radius-md:4px;
+  --text-xs:.75rem; --text-sm:.875rem; --text-base:1rem;
+  --control-height-sm:44px; --control-height-md:44px;
 }
 :root[data-theme="dark"] {
   --bg-primary:#17191B; --bg-secondary:#202326; --text-primary:#EEEDE8;
@@ -61,7 +55,6 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier-heading h1 {font-size:32px;line-height:1.2;font-weight:550;letter-spacing:-1px;margin:0}
 .atelier-heading p {color:var(--text-secondary);margin:0}
 .atelier-heading-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.atelier-eyebrow {font-size:14px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-secondary)}
 .atelier-tabs {display:flex;gap:32px;overflow-x:auto;border-bottom:1px solid var(--border-color);margin:0 0 8px}
 .atelier-tabs button {position:relative;white-space:nowrap;border:0!important;border-radius:0!important;padding:12px 0!important;color:var(--text-secondary)!important;flex-shrink:0}
 .atelier-tabs button[aria-selected=true] {color:var(--text-primary)!important}
@@ -111,8 +104,6 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier-metrics small {display:block;min-height:2.4em;line-height:1.2;margin-top:8px;font-family:var(--font-sans);font-size:14px;color:var(--text-secondary)}
 .atelier-evidence {min-width:0}.atelier-evidence h2 {font-size:24px;font-weight:550;margin-bottom:16px}
 .atelier-results-boundary {display:grid;grid-template-columns:minmax(280px,500px) 1fr;gap:48px}
-.atelier-evidence .chart-container {height:380px;min-height:300px}
-.atelier-evidence .evidence-frame {background:none;border:0;padding:0}
 .atelier-notice {padding:16px 20px;border:1px solid var(--border-color);display:flex;align-items:center;gap:16px;margin-bottom:24px;font-size:14px}
 .atelier-notice p {flex:1}.atelier-error {color:var(--color-error);margin:12px 0}
 .atelier-footer {max-width:1440px;margin:0 auto;padding:12px 32px 24px;display:flex;justify-content:space-between;gap:16px;color:var(--text-secondary);font-size:14px}
@@ -142,7 +133,7 @@ button:disabled {cursor:not-allowed;opacity:.48}
  .atelier-tabs {gap:28px;margin-bottom:8px}.atelier-tabs button {font-size:14px}
  .atelier-transport {padding:6px 0 4px;margin:0 0 4px}.atelier-transport-row {gap:8px}.atelier-transport-row button {padding:8px!important}.atelier-transport-row label {margin-left:0}.atelier-transport-position {width:100%;margin-left:0;justify-content:space-between;gap:12px}
  .atelier-metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px}.atelier-metrics dd {font-size:24px}
- .atelier-results-boundary {grid-template-columns:1fr;gap:24px}.atelier-evidence .chart-container {height:300px}
+ .atelier-results-boundary {grid-template-columns:1fr;gap:24px}
  .atelier-neuron-detail .precision-selection-details {grid-template-columns:1fr}.atelier-notice {flex-wrap:wrap}.atelier-notice p {flex-basis:100%}
  .atelier-dialog {padding:20px;max-height:calc(var(--atelier-viewport-height,100dvh) - 16px);width:calc(var(--atelier-viewport-width,100vw) - 16px)}.atelier-dialog-actions>* {flex:1}
  .atelier-footer {padding:12px 16px 24px;flex-wrap:wrap}
@@ -158,7 +149,6 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier .network-graph-legend__scale {flex-wrap:wrap;gap:8px}
 .atelier .network-graph-legend__filters {gap:4px;flex-wrap:wrap}
 .atelier .network-graph-legend button,.atelier .network-graph-toolbar button {min-height:44px;padding:6px 8px;font-size:14px}
-.atelier .network-graph-wrapper {border:0;background:none;min-height:220px}
 .atelier .network-graph-legend__swatch--positive {background:var(--color-positive)}
 .atelier .network-graph-legend__swatch--negative {background:var(--color-negative)}
 .atelier .decision-boundary {border-radius:2px}
