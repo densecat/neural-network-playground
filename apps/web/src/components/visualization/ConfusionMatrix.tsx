@@ -21,6 +21,10 @@ function isMulticlass(
     return 'classCount' in matrix;
 }
 
+function PopulationNote() {
+    return <p className="cm-note">Matrix: full test split, whether or not the map shows test points.</p>;
+}
+
 function ProvenanceCaption({
     evaluationId,
     step,
@@ -80,6 +84,7 @@ function BinaryMatrix({
     return (
         <div className="panel confusion-matrix">
             <div className="panel__title">Binary Confusion Matrix (Full Test Split)</div>
+            <PopulationNote />
             <div className="cm-evidence-layout">
             <div className="cm-grid-container">
                 <div className="cm-axis-label">Predicted</div>
@@ -155,6 +160,7 @@ function MulticlassMatrix({
     return (
         <div className="panel confusion-matrix">
             <div className="panel__title">Multiclass Confusion Matrix (Full Test Split)</div>
+            <PopulationNote />
             <div className="cm-evidence-layout">
             <div className="cm-grid-container">
                 <div className="cm-axis-label">Predicted</div>
