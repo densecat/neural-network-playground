@@ -100,17 +100,29 @@ test('an untouched graph refits from desktop to phone and back', async ({ page }
     await load(page, 1440);
     await applyPreset(page, SPIRAL);
     await workspace(page, 'Network');
-    const desktop = await expectWhole(page, 'desktop');
+    // Retry each whole check: on a slow machine the old view can hold still long enough to look settled.
+    let desktop!: Graph;
+    await expect(async () => {
+        desktop = await expectWhole(page, 'desktop');
+        const left = Math.min(...desktop.nodes.map((node) => node.left));
+        const right = Math.max(...desktop.nodes.map((node) => node.right));
+        expect(Math.abs(left - (desktop.width - right)), 'centred').toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 10_000 });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expectWhole(page, 'phone');
+    await expect(async () => {
+        const phone = await expectWhole(page, 'phone');
+        expect(phone.width).toBeLessThan(desktop.width);
+    }).toPass({ timeout: 10_000 });
     await page.setViewportSize({ width: 1440, height: 900 });
-    const back = await expectWhole(page, 'desktop again');
-    expect(back.zoom).toBe(desktop.zoom);
-    expect(back.nodes.length).toBe(desktop.nodes.length);
-    back.nodes.forEach((node, i) => {
-        expect(Math.abs(node.left - desktop.nodes[i].left)).toBeLessThanOrEqual(1);
-        expect(Math.abs(node.top - desktop.nodes[i].top)).toBeLessThanOrEqual(1);
-    });
+    await expect(async () => {
+        const back = await expectWhole(page, 'desktop again');
+        expect(back.zoom).toBe(desktop.zoom);
+        expect(back.nodes.length).toBe(desktop.nodes.length);
+        back.nodes.forEach((node, i) => {
+            expect(Math.abs(node.left - desktop.nodes[i].left)).toBeLessThanOrEqual(1);
+            expect(Math.abs(node.top - desktop.nodes[i].top)).toBeLessThanOrEqual(1);
+        });
+    }).toPass({ timeout: 10_000 });
 });
 
 test('a manual zoom survives a resize and Fit restores the whole network', async ({ page }) => {
