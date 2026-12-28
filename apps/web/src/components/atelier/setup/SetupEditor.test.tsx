@@ -226,3 +226,43 @@ it('steps neuron counts within the supported limits without applying the draft',
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('button', { name: 'Apply changes' })).toBeDisabled();
 });
+
+
+it('notes unapplied changes while the draft differs and clears the note when edits are reverted', () => {
+    render(<Harness />);
+    const note = screen.getByRole('status');
+    expect(note).toBeEmptyDOMElement();
+
+    const { sampleCount } = DEFAULT_EXPERIMENT_DOCUMENT.recipe.data;
+    fireEvent.change(screen.getByLabelText('Samples'), { target: { value: '100' } });
+    expect(note).toHaveTextContent('Unapplied changes');
+    fireEvent.change(screen.getByLabelText('Samples'), { target: { value: String(sampleCount) } });
+    expect(note).toBeEmptyDOMElement();
+
+    fireEvent.click(screen.getByRole('button', { name: 'XOR' }));
+    expect(note).toHaveTextContent('Unapplied changes');
+    const original = DEFAULT_EXPERIMENT_DOCUMENT.recipe.task.dataset;
+    fireEvent.click(screen.getByRole('button', { name: original === 'circle' ? 'Circle' : 'Gaussian' }));
+    expect(note).toBeEmptyDOMElement();
+
+    fireEvent.click(screen.getByRole('button', { name: 'XOR' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(note).toBeEmptyDOMElement();
+});
+
+it('changes the live region only when the draft starts or stops differing', () => {
+    render(<Harness />);
+    const note = screen.getByRole('status');
+    const observer = new MutationObserver(() => {});
+    observer.observe(note, { childList: true, characterData: true, subtree: true });
+    const samples = screen.getByLabelText('Samples');
+    fireEvent.change(samples, { target: { value: '1' } });
+    expect(observer.takeRecords().length).toBeGreaterThan(0);
+    fireEvent.change(samples, { target: { value: '10' } });
+    fireEvent.change(samples, { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Training' }));
+    fireEvent.change(screen.getByLabelText('Batch size'), { target: { value: '2' } });
+    expect(observer.takeRecords()).toEqual([]);
+    expect(screen.getByRole('status')).toBe(note);
+    observer.disconnect();
+});

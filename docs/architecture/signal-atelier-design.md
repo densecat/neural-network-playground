@@ -27,8 +27,10 @@ Every visual acceptance capture must use deterministic recipes and real engine o
 Responsive rules use the `atelier` root container so browser/document zoom also
 changes composition. `useAtelierViewport` exposes the usable width/height for
 compact mounting and virtual-keyboard-aware forms. The training transport stays in normal flow above the content at every width;
-the workspace tab row remains reachable. Setup uses a bounded scrolling form and
-a separate Apply/Cancel footer, keeping actions available without covering fields. Large graphs keep local pan,
+the workspace tab row remains reachable. Setup flows with the page. Its Apply/Cancel
+footer sticks to the bottom only when the container is at least 760px wide and
+the viewport is more than 600px tall, with scroll margins so it never covers a
+focused field; otherwise it stays in normal flow. Large graphs keep local pan,
 zoom, and a bounded structural summary instead of shrinking neuron targets.
 
 The approved source gallery contains 20 states. Their complete feature mapping

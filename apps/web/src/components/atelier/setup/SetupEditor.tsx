@@ -275,9 +275,13 @@ export function SetupEditor({ controller: c, tab, onTabChange }: { controller: R
             {c.submitted && <button type="button" onClick={c.commands.retry}>Retry setup sync</button>}
         </div>}
         <footer className="atelier-setup-footer">
-            <p>
-                {c.submitted ? 'Waiting for the new experiment to be ready…' : 'Applying setup restarts training. Changes across all three sections apply together.'}
-            </p>
+            <div className="atelier-setup-summary">
+                {/* Always mounted, so screen readers hear the note once when it appears. */}
+                <span role="status" className="atelier-setup-unapplied">{c.dirty ? 'Unapplied changes' : ''}</span>
+                <p>
+                    {c.submitted ? 'Waiting for the new experiment to be ready…' : 'Applying setup restarts training. Changes across all three sections apply together.'}
+                </p>
+            </div>
             <button type="button" disabled={c.busy || !c.dirty} onClick={c.commands.cancel}>Cancel</button>
             <button type="button" className="atelier-action" disabled={!c.canApply} onClick={() => void c.commands.apply()}>Apply changes</button>
         </footer>
