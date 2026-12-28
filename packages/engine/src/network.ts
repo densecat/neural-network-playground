@@ -17,17 +17,14 @@ import type {
     LossType,
     LayerStats,
     ActivationType,
-    PredictionTrace,
     PredictionTraceV2,
     ActivationHistogramOptions,
     ActivationHistogramResult,
     ActivationHistogramLayer,
     NetworkCheckpoint,
-    BackpropExplanation,
     BackpropExplanationV2,
     BackpropExplanationLayer,
     BackpropExplanationStatus,
-    LossLandscapeProbe,
     ObjectiveLandscapeProbe,
     LossLandscapeProbeOptions,
     LossLandscapeParameter,
@@ -1101,47 +1098,6 @@ export class Network {
         return buildObjectiveBreakdown(dataLoss, regularizationPenalty);
     }
 
-    /** Capture a pure-copy trace for one prediction without mutating training state. */
-    tracePrediction(
-        input: number[],
-        target?: number[],
-        lossType?: LossType,
-        huberDelta?: number,
-    ): PredictionTrace {
-        if (target != null) {
-            assertVectorShape(target, this.config.outputSize, 'target');
-        }
-        const out = this.forwardInto(input);
-
-        const output = new Array<number>(out.length);
-        for (let i = 0, n = out.length; i < n; i++) output[i] = out[i];
-
-        let lossContribution: number | undefined;
-        if (target != null && lossType != null) {
-            const sampleLoss = this.accumulateLoss(
-                output,
-                target,
-                lossType as NetworkLossKind,
-                huberDelta,
-                this.preActs[this.preActs.length - 1],
-            );
-            lossContribution = sampleLoss.count === 0 ? 0 : sampleLoss.loss / sampleLoss.count;
-        }
-
-        return {
-            input: [...input],
-            target: target == null ? undefined : [...target],
-            output,
-            prediction: output.length === 1 ? output[0] : [...output],
-            lossContribution,
-            layers: this.outputs.map((layerOutput, layerIndex) => ({
-                layerIndex,
-                preActivations: Array.from(this.preActs[layerIndex]),
-                activations: Array.from(layerOutput),
-            })),
-        };
-    }
-
     /** Capture one objective-aware prediction trace with model penalty kept separate. */
     tracePredictionV2(
         input: number[],
@@ -1808,128 +1764,6 @@ export class Network {
         return count > 0 ? totalLoss / count : 0;
     }
 
-    explainBackpropStep(
-        inputs: number[][],
-        targets: number[][],
-        training: TrainingConfig,
-    ): BackpropExplanation {
-        assertBatchShapes(inputs, targets, this.config.inputSize, this.config.outputSize);
-        if (inputs.length === 0) {
-            throw new RangeError('backprop explanation batch must contain at least one sample');
-        }
-
-        const dryRun = new Network(this.config);
-        dryRun.restoreCheckpoint(this.createCheckpoint());
-        return dryRun.explainBackpropStepInPlace(inputs, targets, training);
-    }
-
-    private explainBackpropStepInPlace(
-        inputs: number[][],
-        targets: number[][],
-        training: TrainingConfig,
-    ): BackpropExplanation {
-        assertTrainingHyperparams(training);
-        const beforeWeights = clonePackedBuffers(this.weights);
-        const beforeBiases = clonePackedBuffers(this.biases);
-        const signalAggregates = this.deltas.map(() => createAbsAggregate());
-        const activationAggregates = this.outputs.map(() => createMomentAggregate());
-        const effectiveLossType = training.lossType as NetworkLossKind;
-        let totalLoss = 0;
-        let count = 0;
-
-        for (let s = 0; s < inputs.length; s++) {
-            const out = this.forwardInto(inputs[s]);
-            for (let l = 0; l < this.outputs.length; l++) {
-                addMomentValues(activationAggregates[l], this.outputs[l]);
-            }
-            const target = targets[s];
-            const sampleLoss = this.accumulateLoss(
-                out,
-                target,
-                effectiveLossType,
-                training.huberDelta,
-                this.preActs[this.preActs.length - 1],
-            );
-            totalLoss += sampleLoss.loss;
-            count += sampleLoss.count;
-            this.backward(target, training.lossType, training.huberDelta);
-            for (let l = 0; l < this.deltas.length; l++) {
-                addAbsValues(signalAggregates[l], this.deltas[l]);
-            }
-        }
-
-        const invB = count > 0 ? 1 / count : 0;
-        let sqSum = 0;
-        for (let l = 0; l < this.weightGrads.length; l++) {
-            const wg = this.weightGrads[l];
-            const bg = this.biasGrads[l];
-            for (let i = 0; i < wg.length; i++) {
-                const g = wg[i] * invB;
-                sqSum += g * g;
-            }
-            for (let i = 0; i < bg.length; i++) {
-                const g = bg[i] * invB;
-                sqSum += g * g;
-            }
-        }
-
-        const globalGradientNorm = Math.sqrt(sqSum);
-        const clip = training.gradientClip;
-        const globalClipScale = clip != null && clip > 0 && globalGradientNorm > clip
-            ? clip / globalGradientNorm
-            : 1;
-        const gradientScale = invB * globalClipScale;
-        const gradientSummaries = this.weightGrads.map((weightGrad, layerIndex) => (
-            summarizeScaledAbsBuffers(weightGrad, this.biasGrads[layerIndex], gradientScale)
-        ));
-
-        this.applyGradients(training, count);
-
-        const layers: BackpropExplanationLayer[] = [];
-        for (let l = 0; l < this.weights.length; l++) {
-            const signal = finishAbsAggregate(signalAggregates[l]);
-            const gradient = gradientSummaries[l];
-            const update = summarizeAbsDiffBuffers(
-                beforeWeights[l],
-                this.weights[l],
-                beforeBiases[l],
-                this.biases[l],
-            );
-            const activations = finishMomentAggregate(activationAggregates[l]);
-            const status = getBackpropStatus(update.mean, globalClipScale);
-            layers.push({
-                layerIndex: l,
-                meanAbsErrorSignal: signal.mean,
-                maxAbsErrorSignal: signal.max,
-                meanAbsGradient: gradient.mean,
-                maxAbsGradient: gradient.max,
-                meanAbsUpdate: update.mean,
-                maxAbsUpdate: update.max,
-                meanActivation: activations.mean,
-                activationStd: activations.std,
-                status,
-                note: describeBackpropLayer(status),
-            });
-        }
-
-        const clipped = globalClipScale < 1;
-        const healthyCount = layers.filter((layer) => layer.status === 'healthy').length;
-        const summary = clipped
-            ? `Backprop preview clipped the global gradient by ${globalClipScale.toFixed(3)}.`
-            : `Backprop preview found ${healthyCount} healthy layer update${healthyCount === 1 ? '' : 's'}.`;
-
-        return {
-            batchSize: inputs.length,
-            loss: count > 0 ? totalLoss / count : 0,
-            learningRate: computeLearningRate(training.learningRate, this.currentStep - 1, training.lrSchedule),
-            globalGradientNorm,
-            globalClipScale,
-            clipped,
-            layers,
-            summary,
-        };
-    }
-
     /** Preview the exact V2 objective update on a clone without touching live state. */
     explainBackpropStepV2(
         inputs: number[][],
@@ -2020,86 +1854,6 @@ export class Network {
             gradients: result.gradients,
             layers,
             summary,
-        };
-    }
-
-    probeLossLandscape(
-        inputs: number[][],
-        targets: number[][],
-        training: TrainingConfig,
-        options: LossLandscapeProbeOptions = {},
-    ): LossLandscapeProbe {
-        assertBatchShapes(inputs, targets, this.config.inputSize, this.config.outputSize);
-        assertTrainingHyperparams(training);
-        if (inputs.length === 0) {
-            throw new RangeError('loss landscape probe batch must contain at least one sample');
-        }
-
-        const gridSize = normalizeLossLandscapeGridSize(options.gridSize);
-        const maxSamples = normalizeLossLandscapeMaxSamples(options.maxSamples);
-        const radius = normalizeLossLandscapeRadius(options.radius);
-        const sampleCount = Math.min(inputs.length, maxSamples);
-        const [axisA, axisB] = this.getDefaultLossLandscapeAxes();
-        const offsets = buildLossLandscapeOffsets(gridSize, radius);
-        const checkpoint = this.createCheckpoint();
-        const dryRun = new Network(this.config);
-        const losses = new Float32Array(gridSize * gridSize);
-        let minLoss = Number.POSITIVE_INFINITY;
-        let maxLoss = Number.NEGATIVE_INFINITY;
-        let bestLoss = Number.POSITIVE_INFINITY;
-        let bestRow = 0;
-        let bestCol = 0;
-
-        for (let row = 0; row < gridSize; row++) {
-            for (let col = 0; col < gridSize; col++) {
-                dryRun.restoreCheckpoint(checkpoint);
-                dryRun.applyLossLandscapeOffset(axisA, offsets[col]);
-                dryRun.applyLossLandscapeOffset(axisB, offsets[row]);
-                const loss = Math.fround(dryRun.evaluateLossOnly(
-                    inputs,
-                    targets,
-                    sampleCount,
-                    training.lossType,
-                    training.huberDelta,
-                ));
-                const index = row * gridSize + col;
-                losses[index] = loss;
-                if (loss < minLoss) minLoss = loss;
-                if (loss > maxLoss) maxLoss = loss;
-                if (loss < bestLoss) {
-                    bestLoss = loss;
-                    bestRow = row;
-                    bestCol = col;
-                }
-            }
-        }
-
-        const center = Math.floor(gridSize / 2);
-        const centerLoss = losses[center * gridSize + center];
-        return {
-            gridSize,
-            sampleCount,
-            radius,
-            axisA: {
-                parameter: toLossLandscapeParameter(axisA),
-                offsets: [...offsets],
-            },
-            axisB: {
-                parameter: toLossLandscapeParameter(axisB),
-                offsets: [...offsets],
-            },
-            losses,
-            centerLoss,
-            minLoss,
-            maxLoss,
-            best: {
-                row: bestRow,
-                col: bestCol,
-                loss: bestLoss,
-                offsetA: offsets[bestCol],
-                offsetB: offsets[bestRow],
-            },
-            summary: `Loss surface probe found best loss ${bestLoss.toFixed(4)} near ${toLossLandscapeParameter(axisA).label} ${offsets[bestCol].toFixed(3)} and ${toLossLandscapeParameter(axisB).label} ${offsets[bestRow].toFixed(3)}.`,
         };
     }
 
@@ -2218,32 +1972,6 @@ export class Network {
 
     private applyLossLandscapeOffset(parameter: LossLandscapeInternalParameter, offset: number): void {
         this.weights[parameter.layerIndex][parameter.flatIndex] += offset;
-    }
-
-    private evaluateLossOnly(
-        inputs: number[][],
-        targets: number[][],
-        sampleCount: number,
-        lossType: LossType,
-        huberDelta?: number,
-    ): number {
-        const effectiveLossType = lossType as NetworkLossKind;
-        let lossSum = 0;
-        let lossCount = 0;
-        for (let i = 0; i < sampleCount; i++) {
-            const pred = this.forwardInto(inputs[i]);
-            const target = targets[i];
-            const sampleLoss = this.accumulateLoss(
-                pred,
-                target,
-                effectiveLossType,
-                huberDelta,
-                this.preActs[this.preActs.length - 1],
-            );
-            lossSum += sampleLoss.loss;
-            lossCount += sampleLoss.count;
-        }
-        return lossCount > 0 ? lossSum / lossCount : 0;
     }
 
     // ── Predict helpers ──────────────────────────────────────────────────────

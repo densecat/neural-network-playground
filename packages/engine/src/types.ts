@@ -426,16 +426,6 @@ export interface PredictionTraceLayer {
     activations: number[];
 }
 
-/** Pure-copy explanation of a single forward prediction. */
-export interface PredictionTrace {
-    input: number[];
-    target?: number[];
-    output: number[];
-    prediction: number | number[];
-    lossContribution?: number;
-    layers: PredictionTraceLayer[];
-}
-
 /** Objective-aware prediction evidence without attributing the model penalty to one sample. */
 export interface PredictionTraceV2 {
     input: number[];
@@ -462,18 +452,6 @@ export interface BackpropExplanationLayer {
     activationStd: number;
     status: BackpropExplanationStatus;
     note: string;
-}
-
-/** Pure dry-run preview of the next mini-batch update. */
-export interface BackpropExplanation {
-    batchSize: number;
-    loss: number;
-    learningRate: number;
-    globalGradientNorm: number;
-    globalClipScale: number;
-    clipped: boolean;
-    layers: BackpropExplanationLayer[];
-    summary: string;
 }
 
 /** Objective-aware pure dry-run preview of the next mini-batch update. */
@@ -509,30 +487,6 @@ export interface LossLandscapeParameter {
 export interface LossLandscapeProbeAxis {
     parameter: LossLandscapeParameter;
     offsets: number[];
-}
-
-/** Best cell found in the bounded 2D loss grid. */
-export interface LossLandscapeBestCell {
-    row: number;
-    col: number;
-    loss: number;
-    offsetA: number;
-    offsetB: number;
-}
-
-/** Bounded, engine-local dry-run result for a tiny 2D loss slice. */
-export interface LossLandscapeProbe {
-    gridSize: number;
-    sampleCount: number;
-    radius: number;
-    axisA: LossLandscapeProbeAxis;
-    axisB: LossLandscapeProbeAxis;
-    losses: Float32Array;
-    centerLoss: number;
-    minLoss: number;
-    maxLoss: number;
-    best: LossLandscapeBestCell;
-    summary: string;
 }
 
 /** Best cell found in a bounded 2D training-objective grid. */
