@@ -132,6 +132,28 @@ for (const [width, height] of [[1440, 900], [768, 1024]]) {
     });
 }
 
+test('a slow click on a control partly under the footer still lands', async ({ page }) => {
+    await openSetup(page, 1440, 900);
+    await page.getByText('Start from a preset', { exact: true }).click();
+    const preset = page.getByRole('group', { name: 'Recipe presets' }).getByRole('button', { name: /^Feature Engineering Helps/ });
+    // Size the window so the bar covers almost half of the button.
+    const button = (await preset.boundingBox())!;
+    const bar = (await footer(page).boundingBox())!;
+    const height = Math.round(button.y + button.height * 0.56 + bar.height);
+    expect(height).toBeGreaterThan(600);
+    await page.setViewportSize({ width: 1440, height });
+    await expect.poll(async () => {
+        const [a, b] = [(await preset.boundingBox())!, (await footer(page).boundingBox())!];
+        return a.y + a.height - b.y;
+    }).toBeGreaterThan(5);
+    const at = (await preset.boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height * 0.5);
+    await page.mouse.down();
+    await page.waitForTimeout(100);
+    await page.mouse.up();
+    await expect(apply(page)).toBeEnabled();
+});
+
 for (const [label, width, height, zoom] of [
     ['a phone', 390, 844, 1],
     ['a short screen', 1440, 600, 1],

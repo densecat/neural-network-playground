@@ -34,8 +34,22 @@ const LABELS: Record<string, string> = {
     'binary-classification': 'Binary classification',
     'multiclass-classification': 'Multiclass classification', regression: 'Regression',
 };
+/** Focus from a press: scrolling then would move the control and lose the click. */
+let pressed = false;
+function notePress() {
+    pressed = true;
+    const release = () => {
+        pressed = false;
+        window.removeEventListener('pointerup', release, true);
+        window.removeEventListener('pointercancel', release, true);
+    };
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+}
+
 /** WebKit ignores scroll margins when it reveals a focused text field, so the sticky bar could hide it. */
 function revealAboveFooter({ target }: FocusEvent<HTMLElement>) {
+    if (pressed) return;
     requestAnimationFrame(() => {
         const footer = target.closest('.atelier-setup')?.querySelector('.atelier-setup-footer');
         if (!footer || footer.contains(target) || target !== document.activeElement
@@ -100,7 +114,7 @@ export function SetupEditor({ controller: c, tab, onTabChange }: { controller: R
                 </option>)}
             </select>
         </label>;
-    return <section className="atelier-setup" aria-label="Experiment setup" aria-busy={c.busy} onFocus={revealAboveFooter}>
+    return <section className="atelier-setup" aria-label="Experiment setup" aria-busy={c.busy} onPointerDownCapture={notePress} onFocus={revealAboveFooter}>
         <nav className="atelier-setup-tabs" aria-label="Setup sections">
             {(['dataset', 'network', 'training'] as const).map((t) => <button key={t} type="button" aria-current={tab === t ? 'page' : undefined} onClick={() => onTabChange(t)}>
                 {t === 'dataset' ? 'Data' : t === 'network' ? 'Inputs & layers' : 'Training'}
