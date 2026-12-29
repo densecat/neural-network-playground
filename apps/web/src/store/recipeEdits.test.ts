@@ -14,6 +14,7 @@ import {
     setHiddenActivation,
     setHiddenLayers,
     setHiddenLayerWidth,
+    stepHiddenLayerWidth,
     setInitialization,
     setLearningRate,
     setModelSeed,
@@ -365,6 +366,21 @@ describe('recipe edits', () => {
             },
         });
         expect(unwrap(setHiddenLayerWidth(HIDDEN_RECIPE, 0, 17)).model.hiddenLayers).toEqual([17, 4]);
+    });
+
+    it('adds and removes one neuron, and stays between 1 and 16', () => {
+        const layers = (recipe: StandardExperimentRecipeV2) => recipe.model.hiddenLayers;
+        const input = unwrap(setHiddenLayers(HIDDEN_RECIPE, [4, 1, 16]));
+        const snapshot = structuredClone(input);
+        expect(layers(unwrap(stepHiddenLayerWidth(input, 0, 1)))).toEqual([5, 1, 16]);
+        expect(layers(unwrap(stepHiddenLayerWidth(input, 0, -1)))).toEqual([3, 1, 16]);
+        expect(layers(unwrap(stepHiddenLayerWidth(input, 1, -1)))).toEqual([4, 1, 16]);
+        expect(layers(unwrap(stepHiddenLayerWidth(input, 2, 1)))).toEqual([4, 1, 16]);
+        expect(input).toEqual(snapshot);
+        expect(stepHiddenLayerWidth(input, 3, 1)).toEqual({
+            ok: false,
+            issue: { kind: 'hidden-layer-index-out-of-range', layerIndex: 3, layerCount: 3 },
+        });
     });
 
     it('rejects regression loss edits for classification recipes', () => {

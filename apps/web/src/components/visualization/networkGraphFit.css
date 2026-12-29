@@ -1,15 +1,32 @@
 /* The graph fills the height it is given and grows with its largest layer. `--graph-plot-min`
-   comes from the topology, so nothing here moves while a model trains. 28px is the label row. */
+   comes from the topology, so nothing here moves while a model trains. `--graph-head` is the label row,
+   which also holds the + and − of each hidden layer. */
 .network-graph-container {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     height: 100%;
     min-width: 0;
-    min-height: calc(var(--graph-plot-min, 220px) + 28px);
+    --graph-head: 28px;
+    min-height: calc(var(--graph-plot-min, 220px) + var(--graph-head));
 }
-.network-graph-layer-labels { position: relative; overflow: clip; height: 28px; line-height: 28px; color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+.network-graph-container[data-layer-sizes] { --graph-head: 44px; }
+.network-graph-container[data-layer-sizes="stacked"] { --graph-head: 108px; }
+.network-graph-layer-labels { grid-area: 1 / 1; position: relative; overflow: clip; height: var(--graph-head); line-height: var(--graph-head); color: var(--text-secondary); font-size: 12px; font-weight: 600; }
 .network-graph-layer-labels > span { position: absolute; translate: -50% 0; white-space: nowrap; }
-.network-graph-plot { position: relative; min-width: 0; min-height: 0; overflow: clip; }
+/* Where the buttons leave no room for the word, the number stands alone. */
+.network-graph-layer-labels i { font-style: normal; }
+[data-layer-sizes]:not([data-layer-sizes="label"]) > .network-graph-layer-labels i { display: none; }
+
+.layer-sizes { grid-area: 1 / 1; position: relative; overflow: clip; }
+.layer-size { position: absolute; inset-block: 0; translate: -50% 0; display: flex; justify-content: space-between; width: 92px; }
+.layer-size[data-fit="label"] { width: 164px; }
+.layer-size[data-fit="stacked"] { width: 44px; flex-direction: column-reverse; }
+.atelier .layer-sizes .layer-size button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; }
+.layer-size button > span { display: grid; place-items: center; width: 28px; height: 28px; border: 1px dashed var(--text-secondary); border-radius: 50%; font-size: 18px; line-height: 1; }
+.layer-size button:hover > span { border-style: solid; }
+.layer-size button[aria-disabled] { cursor: not-allowed; opacity: .48; }
+.layer-size button:focus-visible { outline-offset: -6px; }
+.network-graph-plot { grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: clip; }
 
 /* The drawing fills the plot without contributing to its size. */
 .network-graph-plot > :is(canvas, svg) { position: absolute; inset: 0; }

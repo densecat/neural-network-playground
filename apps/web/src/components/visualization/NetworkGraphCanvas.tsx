@@ -19,6 +19,7 @@ import './networkAtelier.css';
 import './networkGraphFit.css';
 import { hexRgb, writeFieldColors } from './plotColors.ts';
 import { drawVisiblePlane, usePlotExtent } from './plotView.ts';
+import { LayerSizeControls, type StepLayerWidth } from './LayerSizeControls.tsx';
 import { useNetworkSelectionController, type NetworkSelectionController } from './useNetworkSelectionController.ts';
 import { useTrainingStore } from '../../store/useTrainingStore.ts';
 import { usePlaygroundStore } from '../../store/usePlaygroundStore.ts';
@@ -54,6 +55,8 @@ const MIN_NODE_GAP = 42;
 const PAD_X = 60;
 // Half the largest click target, so the outermost nodes are never cut off.
 const PAD_Y = 52;
+/** The same, for the compact nodes that the smallest plot holds. */
+const COMPACT_PAD_Y = 44;
 /** Smallest node deriveNodeGeometry produces, and the space between two nodes. */
 const COMPACT_NODE_SIZE = 56;
 const NODE_SPACING = 8;
@@ -259,14 +262,14 @@ export function computeChangedEdgeKeys(
 }
 
 /** Standalone compatibility path; App supplies its one shared controller. */
-export function NetworkGraphCanvas({ controller }: { readonly controller?: NetworkSelectionController }) {
-    return controller ? <NetworkGraphCanvasView controller={controller} /> : <LocalNetworkGraphCanvas />;
+export function NetworkGraphCanvas({ controller, onStepWidth }: { readonly controller?: NetworkSelectionController; readonly onStepWidth?: StepLayerWidth }) {
+    return controller ? <NetworkGraphCanvasView controller={controller} onStepWidth={onStepWidth} /> : <LocalNetworkGraphCanvas />;
 }
 function LocalNetworkGraphCanvas() {
     const controller = useNetworkSelectionController();
     return <NetworkGraphCanvasView controller={controller} />;
 }
-export function NetworkGraphCanvasView({ controller }: { readonly controller: NetworkSelectionController }) {
+export function NetworkGraphCanvasView({ controller, onStepWidth }: { readonly controller: NetworkSelectionController; readonly onStepWidth?: StepLayerWidth }) {
     const theme = useThemeStore((s) => s.resolved);
     const palette = useMemo(() => { void theme; return readPlotPalette(); }, [theme]);
 
@@ -277,7 +280,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
         if (controller.selectedNode) {
             const key = nodeRefKey(controller.selectedNode.layerIdx, controller.selectedNode.nodeIdx);
             selectionOrigin.current = containerRef.current?.querySelector<HTMLButtonElement>(`[data-neuron-key="${key}"]`) ?? null;
-        } else if (previousSelection.current) selectionOrigin.current?.focus();
+        } else if (previousSelection.current && !document.activeElement?.closest('.layer-size')) selectionOrigin.current?.focus();
         previousSelection.current = controller.selectedNode;
     }, [controller.selectedNode]);
     const compiled = usePlaygroundStore((s) => (
@@ -327,7 +330,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
     // feed the ResizeObserver its own output, and training would shift layout.
     const plotMinHeight = Math.max(
         MIN_PLOT_HEIGHT,
-        (maxNodes - 1) * (COMPACT_NODE_SIZE + NODE_SPACING) + PAD_Y * 2,
+        (maxNodes - 1) * (COMPACT_NODE_SIZE + NODE_SPACING) + COMPACT_PAD_Y * 2,
     );
 
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -363,7 +366,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
     }, []);
 
     const geometry = useMemo(() => deriveNodeGeometry(containerSize.height, maxNodes), [containerSize.height, maxNodes]);
-    const { canvasWidth, canvasHeight, layerPositions, nodeGap } = useMemo(() => {
+    const { canvasWidth, canvasHeight, layerPositions, nodeGap, layerGap } = useMemo(() => {
         const w = Math.max(320, containerSize.width);
         const h = Math.max(200, containerSize.height);
         const usableW = Math.max(0, w - PAD_X * 2);
@@ -382,7 +385,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
         const canvasHeight = Math.max(worldH, (maxNodes - 1) * nodeGap + PAD_Y * 2);
         const startX = (canvasWidth - (layers.length - 1) * layerGap) / 2;
         const layerPositions = layers.map((_, layerIdx) => startX + layerIdx * layerGap);
-        return { canvasWidth, canvasHeight, layerPositions, nodeGap };
+        return { canvasWidth, canvasHeight, layerPositions, nodeGap, layerGap };
     }, [containerSize, layers, maxNodes, geometry.height]);
     const canvasSizeRef = useRef({ width: canvasWidth, height: canvasHeight, nodeWidth: geometry.width });
     canvasSizeRef.current = { width: canvasWidth, height: canvasHeight, nodeWidth: geometry.width };
@@ -402,7 +405,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
         return layers.map((_, idx) => {
             if (idx === 0) return 'Inputs';
             if (idx === layers.length - 1) return 'Output';
-            return `${layers[idx]} neuron${layers[idx] === 1 ? '' : 's'}`;
+            return String(layers[idx]);
         });
     }, [layers]);
 
@@ -484,8 +487,11 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
         return activations;
     }, [neuronGridsVersion, getNeuronGridIndex, layers, neuronGrids]);
 
-    // Set once the person pans or zooms; until then the view follows the plot.
-    const viewAdjustedRef = useRef(false);
+    // 'fit' follows the plot until the person pans or zooms, which makes it 'free'. After a neuron is
+    // added or removed in a free view, 'held' keeps its zoom and sideways position, so the pressed
+    // button stays under the pointer, and only recentres it vertically.
+    const viewRef = useRef<'fit' | 'free' | 'held'>('fit');
+    const holdViewRef = useRef(false);
     const fitGraphToView = useCallback(() => {
         const { width, height } = containerSizeRef.current;
         const { width: contentWidth, height: contentHeight, nodeWidth } = canvasSizeRef.current;
@@ -506,7 +512,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
         });
     }, []);
     const resetView = useCallback(() => {
-        viewAdjustedRef.current = false;
+        viewRef.current = 'fit';
         fitGraphToView();
     }, [fitGraphToView]);
 
@@ -517,15 +523,20 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
     useEffect(() => {
         if (fittedTopologyRef.current !== topologyKey) {
             fittedTopologyRef.current = topologyKey;
-            viewAdjustedRef.current = false;
+            viewRef.current = holdViewRef.current && viewRef.current !== 'fit' ? 'held' : 'fit';
+            holdViewRef.current = false;
         }
-        if (!viewAdjustedRef.current) fitGraphToView();
+        if (viewRef.current === 'fit') fitGraphToView();
+        else if (viewRef.current === 'held') {
+            const height = canvasSizeRef.current.height;
+            setViewport((v) => ({ ...v, panY: (containerSizeRef.current.height - height * v.zoom) / 2 }));
+        }
     }, [topologyKey, containerSize, fitGraphToView]);
 
     const zoomGraph = useCallback((direction: 1 | -1) => {
         // At a zoom limit nothing changes, so the view keeps refitting.
         if (zoomRef.current === (direction > 0 ? MAX_ZOOM : MIN_ZOOM)) return;
-        viewAdjustedRef.current = true;
+        viewRef.current = 'free';
         setViewport((current) => {
             const nextZoom = clampZoom(direction > 0 ? current.zoom * ZOOM_STEP : current.zoom / ZOOM_STEP);
             const centerX = containerSize.width / 2;
@@ -577,6 +588,25 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
         },
         [layers, activeFeatures, activation, flat, nodeHealthByKey],
     );
+
+    const stepWidth = useCallback<StepLayerWidth>((layerIndex, change) => {
+        holdViewRef.current = true;
+        onStepWidth?.(layerIndex, change);
+    }, [onStepWidth]);
+    const revealLayer = useCallback((layerIndex: number) => {
+        const x = layerPositions[layerIndex + 1];
+        const { width } = containerSizeRef.current;
+        const left = x * viewport.zoom + viewport.panX;
+        // A press is already on a visible button, and panning then would lose the click.
+        if ((left >= MIN_TARGET_SIZE && left <= width - MIN_TARGET_SIZE) || !document.activeElement?.matches(':focus-visible')) return;
+        viewRef.current = 'free';
+        setViewport((v) => ({ ...v, panX: width / 2 - x * v.zoom }));
+    }, [layerPositions, viewport.zoom, viewport.panX]);
+    // The row height follows from the topology and the width alone; anything that depends on the
+    // zoom would change the plot height, and with it the zoom again.
+    const sizesFit = !onStepWidth || hiddenLayers.length === 0 ? undefined
+        : layerGap * MIN_ZOOM < 2 * MIN_TARGET_SIZE + 4 ? 'stacked' as const
+            : layerGap * viewport.zoom < 170 ? 'count' as const : 'label' as const;
 
     // ── Paint pass ───────────────────────────────────────────────────────────
     // Triggers on parameter/grid versions (accepted artifacts), layout changes, or hover state.
@@ -651,7 +681,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
                 const dy = event.clientY - dragRef.current.y;
                 dragRef.current = { ...dragRef.current, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
                     moved: dragRef.current.moved || Math.hypot(event.clientX - dragRef.current.startX, event.clientY - dragRef.current.startY) > 4 };
-                if (dragRef.current.moved) viewAdjustedRef.current = true;
+                if (dragRef.current.moved) viewRef.current = 'free';
                 setViewport((current) => ({
                     ...current,
                     panX: current.panX + dx,
@@ -757,7 +787,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
             const rect = canvas.getBoundingClientRect();
             const screenX = event.clientX - rect.left;
             const screenY = event.clientY - rect.top;
-            viewAdjustedRef.current = true;
+            viewRef.current = 'free';
             setViewport((current) => {
                 const nextZoom = clampZoom(event.deltaY < 0 ? current.zoom * ZOOM_STEP : current.zoom / ZOOM_STEP);
                 const worldX = (screenX - current.panX) / current.zoom;
@@ -925,7 +955,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
                         onFocus={() => {
                             let x = node.x * viewport.zoom + viewport.panX, y = node.y * viewport.zoom + viewport.panY;
                             if (x < size / 2 || x > containerSize.width - size / 2 || y < size / 2 || y > containerSize.height - size / 2) {
-                                viewAdjustedRef.current = true;
+                                viewRef.current = 'free';
                                 setViewport((v) => ({ ...v, panX: containerSize.width / 2 - node.x * v.zoom, panY: containerSize.height / 2 - node.y * v.zoom }));
                                 x = containerSize.width / 2; y = containerSize.height / 2;
                             }
@@ -992,14 +1022,16 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
     );
 
     return (
-            <div className="network-graph-container" style={{ '--graph-plot-min': `${plotMinHeight}px` } as CSSProperties}>
+            <div className="network-graph-container" data-layer-sizes={sizesFit} style={{ '--graph-plot-min': `${plotMinHeight}px` } as CSSProperties}>
                 <div className="network-graph-layer-labels" aria-hidden="true">
                     {layerLabels.map((label, layerIdx) => (
                         <span key={layerIdx} style={{ left: layerPositions[layerIdx] * viewport.zoom + viewport.panX }}>
-                            {label}
+                            {label}{layerIdx > 0 && layerIdx < layers.length - 1 && <i> neuron{layers[layerIdx] === 1 ? '' : 's'}</i>}
                         </span>
                     ))}
                 </div>
+                {sizesFit && <LayerSizeControls fit={sizesFit} onStep={stepWidth} onReveal={revealLayer}
+                    layers={hiddenLayers.map((width, index) => ({ width, x: layerPositions[index + 1] * viewport.zoom + viewport.panX }))} />}
                 {plot}
             </div>
     );

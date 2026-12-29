@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (2.2)
+
+Hands on the network.
+
+### New
+
+- **+ and − above each layer** add or remove a neuron on the network itself, by mouse, touch or keyboard. No form and no Apply. The network starts over, and keeps training if it was training.
+
 ## 2.1.0
 
 One screen that visibly learns.

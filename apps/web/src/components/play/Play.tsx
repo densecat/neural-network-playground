@@ -5,6 +5,7 @@ import { useTrainingStore } from '../../store/useTrainingStore.ts';
 import { useThemeStore, readPlotPalette } from '../../store/theme.ts';
 import { NetworkGraph } from '../visualization/NetworkGraph.tsx';
 import { NetworkSelectionDeck } from '../visualization/NetworkSelectionDeck.tsx';
+import type { StepLayerWidth } from '../visualization/LayerSizeControls.tsx';
 import type { NetworkSelectionController } from '../visualization/useNetworkSelectionController.ts';
 import { CLASS_COLORS, CLASS_NAMES, fieldColor, hexRgb } from '../visualization/plotColors.ts';
 import { usePlotExtent } from '../visualization/plotView.ts';
@@ -42,14 +43,15 @@ export interface PlayProps {
     layout: 'compact' | 'stacked' | 'wide';
     prediction: ReactNode;
     graph: NetworkSelectionController;
+    onStepWidth: StepLayerWidth;
 }
 
-export function Play({ layout, prediction, graph }: PlayProps) {
+export function Play({ layout, prediction, graph, onStepWidth }: PlayProps) {
     const selected = graph.model.kind === 'selected';
     const detail = useRef<HTMLElement>(null);
     // Below the pictures, the details would otherwise open out of sight.
     useEffect(() => { if (selected && layout !== 'wide') detail.current?.scrollIntoView?.({ block: 'nearest' }); }, [selected, layout]);
-    const network = <section key="network" className="atelier-network-model" aria-label="Network"><NetworkGraph selectionController={graph} /></section>;
+    const network = <section key="network" className="atelier-network-model" aria-label="Network"><NetworkGraph selectionController={graph} onStepWidth={onStepWidth} /></section>;
     const belief = <section key="belief" className="atelier-network-prediction"><div className="play-title"><h2>What it believes</h2>{layout !== 'wide' && <Legend />}</div>{prediction}</section>;
     const side = selected
         ? <section key="side" ref={detail} className="atelier-neuron-detail"><NetworkSelectionDeck model={graph.model} onClear={graph.commands.clearSelection} /></section>

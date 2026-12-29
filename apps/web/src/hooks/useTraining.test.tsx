@@ -1325,6 +1325,46 @@ describe('useTraining', () => {
         },
     );
 
+    const resize = async (widths: number[]) => act(async () => {
+        useTrainingStore.getState().beginConfigChange('network');
+        expect((await usePlaygroundStore.getState().editRecipe((recipe) => setHiddenLayers(recipe, widths))).ok).toBe(true);
+    });
+
+    it('goes on training after direct network edits, once, with the last one', async () => {
+        const { result } = renderHook(() => useTraining());
+        await waitFor(() => expect(currentEvidenceStep()).toBe(0));
+        const handler = getStreamHandler();
+        act(() => result.current.play());
+        bridge.postStreamCommand.mockClear();
+        await resize([5]);
+        await resize([6]);
+        act(() => handler({ type: 'status', protocolVersion: 2, runId: 1, status: 'paused' }));
+
+        await waitFor(() => expect(useTrainingStore.getState().status).toBe('running'));
+        expect(useTrainingStore.getState().trainedRecipe?.model.hiddenLayers).toEqual([6]);
+        expect(useTrainingStore.getState().pendingConfigSource).toBeNull();
+        expect(bridge.postStreamCommand.mock.calls.map(([command]) => (command as { type: string }).type))
+            .toEqual(['stopTraining', 'startTraining']);
+    });
+
+    it('does not start training after a direct edit while paused, or when pause is pressed during one', async () => {
+        const { result } = renderHook(() => useTraining());
+        await waitFor(() => expect(currentEvidenceStep()).toBe(0));
+        const handler = getStreamHandler();
+        await resize([5]);
+        await waitFor(() => expect(useTrainingStore.getState().trainedRecipe?.model.hiddenLayers).toEqual([5]));
+        await waitFor(() => expect(useTrainingStore.getState().runtimeSyncPending).toBe(false));
+        expect(useTrainingStore.getState().status).toBe('idle');
+
+        act(() => result.current.play());
+        await resize([6]);
+        act(() => result.current.pause());
+        act(() => handler({ type: 'status', protocolVersion: 2, runId: 2, status: 'paused' }));
+        await waitFor(() => expect(useTrainingStore.getState().trainedRecipe?.model.hiddenLayers).toEqual([6]));
+        await waitFor(() => expect(useTrainingStore.getState().runtimeSyncPending).toBe(false));
+        expect(useTrainingStore.getState().status).toBe('idle');
+    });
+
     it('does not mark config-sync internal stops as manual pauses', async () => {
         const { result } = renderHook(() => useTraining());
         await waitFor(() => expect(currentEvidenceStep()).toBe(0));

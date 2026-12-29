@@ -811,6 +811,8 @@ export function useTraining(): TrainingHook {
     const streamSetupPromiseRef = useRef<Promise<void> | null>(null);
     const initializationPromiseRef = useRef<Promise<boolean> | null>(null);
     const mutationPausePromiseRef = useRef<Promise<void> | null>(null);
+    /** Training was running when a direct edit began, so it goes on once the edit has landed. */
+    const resumeAfterSyncRef = useRef(false);
     const mutationPauseResolveRef = useRef<(() => void) | null>(null);
     const mutationPauseRejectRef = useRef<((error: Error) => void) | null>(null);
     const manualActionPendingRef = useRef(false);
@@ -906,6 +908,19 @@ export function useTraining(): TrainingHook {
             rejectPause(error instanceof Error ? error : new Error(String(error)));
         }
         return promise;
+    }, []);
+
+    const startTraining = useCallback(() => {
+        isPlayingRef.current = true;
+        const ts = useTrainingStore.getState();
+        ts.clearPauseReason();
+        ts.setStatus('running');
+        startRenderLoop();
+        postStreamCommand({
+            type: 'startTraining',
+            protocolVersion: WORKER_PROTOCOL_VERSION,
+            stepsPerFrame: stepsPerFrameRef.current,
+        });
     }, []);
 
     const trackWorkerRunCommit = useCallback((
@@ -1200,6 +1215,8 @@ export function useTraining(): TrainingHook {
         const candidate: RejectedConfigRequest = { runRequestId, runRequestSource: requestSource, prepared };
         const source = requestSource === 'document' ? ts.pendingConfigSource ?? 'setup' : requestSource;
         if (ts.pendingConfigSource !== source) ts.beginConfigChange(source);
+        // Edits made on the network keep training going; a later edit in a quick series inherits that.
+        resumeAfterSyncRef.current = source === 'network' && (resumeAfterSyncRef.current || isPlayingRef.current);
         const seq = beginConfigSync();
         const request = nextRequest(prepared);
         const lifecycleEpoch = lifecycleEpochRef.current;
@@ -1213,6 +1230,7 @@ export function useTraining(): TrainingHook {
         const reject = (message: string) => {
             if (rejecting || !isCurrent()) return;
             rejecting = true;
+            resumeAfterSyncRef.current = false;
             const recover = () => {
                 if (!isCurrent()) return;
                 const acknowledged = acknowledgedRunRef.current;
@@ -1308,6 +1326,9 @@ export function useTraining(): TrainingHook {
             if (!publicationIsCurrent()) return;
             ts.finishConfigChange();
             finishConfigSyncIfCurrent(seq);
+            const resume = resumeAfterSyncRef.current && initializedRef.current;
+            resumeAfterSyncRef.current = false;
+            if (resume) startTraining();
         };
         void sync();
     }, [
@@ -1322,6 +1343,7 @@ export function useTraining(): TrainingHook {
         pauseForMutation,
         publishCommittedV2Run,
         reportWorkerError,
+        startTraining,
         trackWorkerRunCommit,
     ]);
 
@@ -1365,19 +1387,6 @@ export function useTraining(): TrainingHook {
             return;
         }
 
-        const startTraining = () => {
-            isPlayingRef.current = true;
-            const ts = useTrainingStore.getState();
-            ts.clearPauseReason();
-            ts.setStatus('running');
-            startRenderLoop();
-            postStreamCommand({
-                type: 'startTraining',
-                protocolVersion: WORKER_PROTOCOL_VERSION,
-                stepsPerFrame: stepsPerFrameRef.current,
-            });
-        };
-
         if (!initializedRef.current) {
             void initializeWorker().then((ready) => {
                 if (ready && mountedRef.current && !useTrainingStore.getState().runtimeSyncPending
@@ -1390,12 +1399,13 @@ export function useTraining(): TrainingHook {
             return;
         }
         startTraining();
-    }, [initializeWorker, reportWorkerError]);
+    }, [initializeWorker, reportWorkerError, startTraining]);
 
     const pause = useCallback(() => {
         if (!isPlayingRef.current && useTrainingStore.getState().status !== 'running') {
             return;
         }
+        resumeAfterSyncRef.current = false;
         const ts = useTrainingStore.getState();
         ts.setPauseReason('manual');
         ts.setStatus('paused');

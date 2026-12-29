@@ -5,6 +5,8 @@ import { useLayoutStore } from './store/useLayoutStore.ts';
 import { useTrainingStore } from './store/useTrainingStore.ts';
 import { selectCheckpointBranchComplete } from './store/evidenceSelectors.ts';
 import { usePlaygroundStore } from './store/usePlaygroundStore.ts';
+import { commitRecipeEdit } from './store/commitRecipeEdit.ts';
+import { stepHiddenLayerWidth } from './store/recipeEdits.ts';
 import { useThemeEffect } from './store/theme.ts';
 import { useSaveCurrentRun } from './hooks/useSaveCurrentRun.ts';
 import { useTraining } from './hooks/useTraining.ts';
@@ -90,6 +92,14 @@ function AtelierShell() {
             if (draftRef.current.commands.variation(record)) useLayoutStore.getState().openSetup('training');
         });
     }, [requestGuardedNavigation]);
+    // Unapplied setup changes are settled first, so neither they nor this edit gets lost.
+    const stepLayerWidth = useCallback<PlayProps['onStepWidth']>((layerIndex, change) => {
+        requestGuardedNavigation(() => {
+            // An untouched draft can still hold the recipe from before this edit.
+            draftRef.current.commands.cancel();
+            void commitRecipeEdit('network', (recipe) => stepHiddenLayerWidth(recipe, layerIndex, change));
+        });
+    }, [requestGuardedNavigation]);
     useEffect(() => { if (destination === 'lessons') setLessonsVisited(true); }, [destination]);
 
     // The Lab opens beside the network where both fit, and in its place where they do not.
@@ -162,7 +172,7 @@ function AtelierShell() {
 
     const workspace = <div key="workspace" className="atelier-workspace" hidden={!onPlayground}>
         {showPlay && <ErrorBoundary title="Workspace unavailable" description="This view could not render. Your experiment remains available in the Lab.">
-            <PlayWorkspace layout={layout} overlay={overlay} selection={selection} />
+            <PlayWorkspace layout={layout} overlay={overlay} selection={selection} onStepWidth={stepLayerWidth} />
         </ErrorBoundary>}
         <Lab section={lab} prediction={<LivePrediction overlay={overlay} picture={labAlone} details />} draft={draft} training={training} saveController={saveController}
             regression={regression} onSection={openLab} onClose={() => leaveSetup(() => { useLayoutStore.getState().closeLab(); document.querySelector<HTMLElement>('[aria-controls="lab"]')?.focus(); })} onTryVariation={tryVariation} />
@@ -189,10 +199,10 @@ function AtelierShell() {
         </main>
         <PlayBar training={training} />
         {!workerError && !pendingNavigation && helpOpen && <Dialog title="Shortcuts & help" onClose={() => setHelpOpen(false)}>
-            <div className="atelier-help"><p>Press play and watch the network learn. Open the Lab to change the dots, the network or how it learns, and to see exact numbers. Training continues when you change views.</p><dl>{TRAINING_SHORTCUTS.map((shortcut) => <div key={shortcut.code}><dt><kbd>{shortcut.label}</kbd></dt><dd>{shortcut.description}</dd></div>)}</dl><p>Shortcuts are inactive while editing fields or using a menu or dialog. Step is available while paused.</p><p>Saved runs hold evaluated evidence. Applying a saved recipe starts a fresh model; session checkpoints restore parameters and optimizer state. Eligible checkpoints can branch into a new run with seeded replay.</p><OptionalView title="Concept library unavailable"><ConceptLibrary /></OptionalView></div>
+            <div className="atelier-help"><p>Press play and watch the network learn. Use + and − above a layer to change its neurons; the network then starts over. Open the Lab to change the dots, the layers or how it learns, and to see exact numbers. Training continues when you change views.</p><dl>{TRAINING_SHORTCUTS.map((shortcut) => <div key={shortcut.code}><dt><kbd>{shortcut.label}</kbd></dt><dd>{shortcut.description}</dd></div>)}</dl><p>Shortcuts are inactive while editing fields or using a menu or dialog. Step is available while paused.</p><p>Saved runs hold evaluated evidence. Applying a saved recipe starts a fresh model; session checkpoints restore parameters and optimizer state. Eligible checkpoints can branch into a new run with seeded replay.</p><OptionalView title="Concept library unavailable"><ConceptLibrary /></OptionalView></div>
         </Dialog>}
         {!workerError && pendingNavigation && <Dialog title="Apply your setup changes?" onClose={() => { if (!draft.busy) setPendingNavigation(null); }} alert>
-            <p>Your setup has changes that are not applied yet. Apply them before leaving, discard them, or stay to keep editing.</p>
+            <p>Your setup has changes that are not applied yet. Apply them first, discard them, or stay to keep editing.</p>
             {draft.error && <div role="alert" className="atelier-error"><p>{draft.error}</p>{draft.submitted && <button type="button" onClick={draft.commands.retry}>Retry configuration</button>}</div>}
             <div className="atelier-dialog-actions"><button type="button" disabled={draft.busy || draft.submitted} onClick={() => setPendingNavigation(null)}>Stay</button><button type="button" disabled={draft.busy || draft.submitted} onClick={() => { draft.commands.cancel(); const action = pendingNavigation; setPendingNavigation(null); action(); }}>Discard changes</button><button type="button" className="atelier-primary" disabled={!draft.canApply} onClick={() => { void draft.commands.apply(); }}>Apply changes</button></div>
         </Dialog>}
@@ -201,9 +211,9 @@ function AtelierShell() {
 }
 
 // Controller state stays with the shell while frame subscriptions follow the evidence views.
-function PlayWorkspace({ layout, selection, overlay }: { layout: PlayProps['layout']; selection: NetworkSelectionState; overlay: DecisionOverlayPreference }) {
+function PlayWorkspace({ layout, selection, overlay, onStepWidth }: Pick<PlayProps, 'layout' | 'onStepWidth'> & { selection: NetworkSelectionState; overlay: DecisionOverlayPreference }) {
     const graph = useNetworkSelectionModel(selection, true);
-    return <Play layout={layout} graph={graph} prediction={<LivePrediction overlay={overlay} />} />;
+    return <Play layout={layout} graph={graph} onStepWidth={onStepWidth} prediction={<LivePrediction overlay={overlay} />} />;
 }
 
 const LivePrediction = memo(function LivePrediction(props: { overlay: DecisionOverlayPreference; picture?: boolean; details?: boolean }) {

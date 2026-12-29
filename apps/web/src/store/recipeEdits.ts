@@ -14,7 +14,7 @@ import {
     type ScalarActivationType,
     type WeightInitType,
 } from '@nn-playground/engine';
-import type { StandardExperimentRecipeV2 } from '@nn-playground/shared';
+import { MAX_NEURONS_PER_LAYER, type StandardExperimentRecipeV2 } from '@nn-playground/shared';
 
 type DeepReadonlyValue<T> = T extends (...args: never[]) => unknown
     ? T
@@ -296,6 +296,20 @@ export function setHiddenLayerWidth(
     const hiddenLayers = [...recipe.model.hiddenLayers];
     hiddenLayers[layerIndex] = width;
     return setHiddenLayers(recipe, hiddenLayers);
+}
+
+/** Adds or removes one neuron. At the limit the recipe stays as it is, so fast clicks cannot overshoot. */
+export function stepHiddenLayerWidth(
+    recipe: ReadonlyExperimentRecipeV2,
+    layerIndex: number,
+    change: 1 | -1,
+): RecipeEditResult {
+    const width = recipe.model.hiddenLayers[layerIndex] ?? 0;
+    return setHiddenLayerWidth(
+        recipe,
+        layerIndex,
+        Math.min(MAX_NEURONS_PER_LAYER, Math.max(1, width + change)),
+    );
 }
 
 export function setHiddenActivation(
