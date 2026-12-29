@@ -148,7 +148,7 @@ export interface RecipeRef {
 
 export interface RecipeCatalogEntry {
     readonly id: RecipeId;
-    readonly revision: 1;
+    readonly revision: 1 | 2;
     readonly title: string;
     readonly description: string;
     readonly learningGoal?: string;

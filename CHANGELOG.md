@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The spiral lesson no longer gets stuck near guessing. Its preset now uses a wider network that learns the spiral, usually within 1,000 tries, and the last step says to press Play and wait for "Got it."
+
 ## 2.1.0
 
 One screen that visibly learns.

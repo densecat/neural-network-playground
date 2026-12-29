@@ -14,7 +14,7 @@ const EXPECTED_REFS = [
     { id: 'single-neuron', revision: 1 },
     { id: 'xor-hidden', revision: 1 },
     { id: 'circle-one-layer', revision: 1 },
-    { id: 'spiral-deep', revision: 1 },
+    { id: 'spiral-deep', revision: 2 },
     { id: 'regression-plane', revision: 1 },
     { id: 'feature-engineering', revision: 1 },
     { id: 'three-class-clusters', revision: 1 },
@@ -77,7 +77,16 @@ const EXPECTED_RECIPES = {
     },
     'spiral-deep': {
         ...BASE_RECIPE,
-        model: { ...BASE_RECIPE.model, hiddenLayers: [8, 8, 4] },
+        model: {
+            ...BASE_RECIPE.model,
+            hiddenLayers: [16, 16, 8],
+            hiddenActivation: 'relu',
+        },
+        training: {
+            ...BASE_RECIPE.training,
+            learningRate: 0.01,
+            optimizer: { kind: 'adam', beta1: 0.9, beta2: 0.999, epsilon: 1e-8 },
+        },
         task: { kind: 'binary-classification', dataset: 'spiral' },
         objective: BINARY_OBJECTIVE,
     },
@@ -118,7 +127,7 @@ const EXPECTED_FINGERPRINTS: Record<ExpectedRecipeId, string> = {
     'single-neuron': 'r2.1.qoFTcasi-Ml9rion3oAAtahrvXsmVt_5Qh9hKwXrodI',
     'xor-hidden': 'r2.1.s7KkpuX9x5Ct1FqICqBkuk3veDCjyFcslR9HVKOwIv4',
     'circle-one-layer': 'r2.1.2-OG05gxjMt1HrOB63U-X01bQkpbwsCGWYdLx2jcz2o',
-    'spiral-deep': 'r2.1.w5FqLcy63bSrw0VZAeRylAwe5vh9lAfn-C0Xn8Q0ntM',
+    'spiral-deep': 'r2.1.ZINbjsd3ULa1HhFQ4RJNs82QnUSWzUxYTU6G_fDvs0Q',
     'regression-plane': 'r2.1.nnCQPsCK4Sod5OJJogEvi3vy6gE3Uyc9TG7rO-LC0t8',
     'feature-engineering': 'r2.1.AJTeOfsnIOiodeA6xZOYO5Eex3T5CNO_9gx1mkqTeW4',
     'three-class-clusters': 'r2.1.4EVeEMIUv4zdaWIk0GQRVg9UKkktYAdCix5PPECMozU',
@@ -195,7 +204,7 @@ describe('prepared recipe catalog', () => {
         expect(presets).not.toHaveProperty('PRESETS');
     });
 
-    it('exposes exactly the seven revision-1 recipes in canonical order', () => {
+    it('exposes exactly the seven current recipes in canonical order', () => {
         expect(PREPARED_PRESETS.map(({ id, revision }) => ({ id, revision })))
             .toEqual(EXPECTED_REFS);
     });
@@ -230,10 +239,11 @@ describe('prepared recipe catalog', () => {
         }
 
         expect(resolveRecipe({ id: 'xor-hidden', revision: 2 })).toBeUndefined();
+        expect(resolveRecipe({ id: 'spiral-deep', revision: 1 })).toBeUndefined();
         expect(resolveRecipe({ id: 'missing-recipe', revision: 1 })).toBeUndefined();
     });
 
-    it('pins the exact revision-1 recipe fingerprints', () => {
+    it('pins the exact recipe fingerprints', () => {
         expect(Object.fromEntries(PREPARED_PRESETS.map((entry) => [
             entry.id,
             entry.prepared.identities.recipeFingerprint,
