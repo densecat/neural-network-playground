@@ -131,6 +131,8 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier .loss-chart__swatch {width:24px;height:0;border-top:2px solid transparent;background:none!important;border-radius:0}
 .atelier .loss-chart__swatch--train {border-color:#3984BD}.atelier .loss-chart__swatch--test {border-color:#DF633B;border-top-style:dashed}.atelier .loss-chart__swatch--trend {border-color:var(--text-secondary);border-top-style:dotted}.atelier .loss-chart__swatch--objective {border-color:#4D9568;border-top-style:dashed}
 .atelier .loss-chart__basis,.atelier .loss-chart__diagnostics {font-size:14px;line-height:1.7;color:var(--text-secondary);margin-top:16px}
+/* Room for the longest sentence, so growing step numbers do not push the controls below. */
+.atelier .loss-chart__basis {min-height:3lh;font-variant-numeric:tabular-nums}
 .atelier .loss-chart__diagnostics {display:flex;flex-wrap:wrap;gap:24px}
 
 @container atelier (min-width:1200px) {
@@ -148,8 +150,8 @@ button:disabled {cursor:not-allowed;opacity:.48}
 .atelier-evaluation-step {font-variant-numeric:tabular-nums;white-space:nowrap}
 .atelier-evaluation-note>span:first-child,.atelier-evaluation-basis {display:block}
 /* The basis sentence changes while training; its height is reserved, including where it wraps. */
-.atelier-evaluation-basis {min-height:1lh;font-variant-numeric:tabular-nums}
-@container atelier (max-width:759px) {.atelier-evaluation-basis {min-height:2lh}}
+/* Two lines always: the sentence wraps only while training, and must not move what follows. */
+.atelier-evaluation-basis {min-height:2lh;font-variant-numeric:tabular-nums}
 
 @media (forced-colors: active) {
   .decision-boundary__swatch, .atelier-class-legend i, .atelier-data-plot circle{forced-color-adjust:none}

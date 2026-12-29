@@ -96,3 +96,37 @@ test('running and paused prediction display edits preserve the active training g
         expect(await identity(page)).toMatchObject({ generation, revision: paused.revision, step: paused.step });
     }
 });
+
+test('prediction controls stay put while training and while they are used', async ({ page }) => {
+    const [showTest, discretize] = await predictionControls(page);
+    // The chart and matrix load on demand; start once they are in place.
+    await expect(page.locator('#lab .loss-chart__diagnostics')).toBeVisible();
+    await expect(page.locator('#lab .cm-grid-container')).toBeVisible();
+    await page.evaluate(() => {
+        const samples: string[] = [];
+        const sample = () => {
+            const region = document.querySelector('[aria-label="Prediction controls"]');
+            const panel = region?.closest('[role="tabpanel"]');
+            if (region && panel) {
+                const top = panel.getBoundingClientRect().top;
+                samples.push([...region.querySelectorAll('input')].map((input) => Math.round(input.getBoundingClientRect().top - top)).join());
+            }
+            requestAnimationFrame(sample);
+        };
+        sample();
+        Object.assign(window, { controlPositions: samples });
+    });
+    const stepNow = async () => Number(await transport(page).getAttribute('data-model-step'));
+    await transport(page).getByRole('button', { name: 'Play training', exact: true }).click();
+    // Several evaluations arrive in this span; each one adds or removes an explanation.
+    await expect.poll(stepNow).toBeGreaterThan(200);
+    await showTest!.check();
+    await discretize!.check();
+    await transport(page).getByRole('button', { name: 'Pause training', exact: true }).click();
+    await expect(transport(page)).toHaveAttribute('data-status', 'paused');
+    await showTest!.uncheck();
+    await discretize!.uncheck();
+    const positions = await page.evaluate(() => (window as unknown as { controlPositions: string[] }).controlPositions);
+    expect(positions.length).toBeGreaterThan(10);
+    expect([...new Set(positions)]).toHaveLength(1);
+});

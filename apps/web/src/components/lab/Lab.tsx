@@ -55,7 +55,6 @@ export function Lab({ section, prediction, draft, training, saveController, regr
                 <ExactNumbers />
                 <h2 id="lab-loss" tabIndex={-1}>Learning progress</h2>
                 <OptionalView title="Learning chart unavailable"><LossChart /></OptionalView>
-                <OptionalView title="Training explanation unavailable"><TrainingExplanationPanel /></OptionalView>
                 <h2 id="lab-boundary" tabIndex={-1}>Prediction</h2>
                 {prediction}
                 {!regression && <>
@@ -63,6 +62,8 @@ export function Lab({ section, prediction, draft, training, saveController, regr
                     <OptionalView title="Confusion matrix unavailable"><ConfusionMatrix /></OptionalView>
                 </>}
                 <CurrentRunCard />
+                {/* Last, because it comes and goes while training and must not move anything. */}
+                <OptionalView title="Training explanation unavailable"><TrainingExplanationPanel /></OptionalView>
             </>}
             {section === 'hood' && <>
                 <NetworkView />

@@ -19,8 +19,9 @@ One screen that visibly learns.
 
 ### Fixed
 
+- The Numbers controls in the Lab no longer jump around while the network trains.
 - Safari: the page no longer overflows at 200% zoom.
-- Weak contrast in the confusion matrix in the dark theme, and a code box that could not be scrolled by keyboard.
+- Weak contrast in the confusion matrix and the code format buttons, and a code box that could not be scrolled by keyboard.
 - Saved-run tables adapt to the width they have.
 
 Links, saved runs and settings from 2.0 still work. A shared link keeps its own settings.

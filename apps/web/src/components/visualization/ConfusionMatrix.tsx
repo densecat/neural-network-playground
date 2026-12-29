@@ -11,6 +11,11 @@ function formatRatio(numerator: number, denominator: number): string {
     return denominator > 0 ? `${((numerator / denominator) * 100).toFixed(1)}%` : '0.0%';
 }
 
+/** Tint by share of the total. Capped at half, so the text on it stays readable in both themes. */
+function cellTint(value: number, total: number): string {
+    return Math.min(0.5, Math.max(0.12, value / Math.max(1, total))).toFixed(2);
+}
+
 function formatPercent(value: number, total: number): string {
     return formatRatio(value, total);
 }
@@ -63,15 +68,14 @@ function BinaryMatrix({
         label: string;
         correct: boolean;
     }) => {
-        const intensity = total === 0 ? 0.12 : Math.max(0.12, value / total);
         return (
             <div
                 aria-label={`${label} cell`}
                 className={`cm-cell cm-${label.toLowerCase()}`}
                 style={{
                     backgroundColor: correct
-                        ? `rgba(34, 197, 94, ${intensity.toFixed(2)})`
-                        : `rgba(239, 68, 68, ${intensity.toFixed(2)})`,
+                        ? `rgba(34, 197, 94, ${cellTint(value, total)})`
+                        : `rgba(239, 68, 68, ${cellTint(value, total)})`,
                 }}
             >
                 <div className="cm-value">{value}</div>
@@ -183,8 +187,8 @@ function MulticlassMatrix({
                                             className="cm-cell cm-cell--multiclass"
                                             style={{
                                                 backgroundColor: correctCell
-                                                    ? `rgba(34, 197, 94, ${Math.max(0.12, value / Math.max(1, total)).toFixed(2)})`
-                                                    : `rgba(239, 68, 68, ${Math.max(0.12, value / Math.max(1, total)).toFixed(2)})`,
+                                                    ? `rgba(34, 197, 94, ${cellTint(value, total)})`
+                                                    : `rgba(239, 68, 68, ${cellTint(value, total)})`,
                                             }}
                                         >
                                             <div className="cm-value">{value}</div>

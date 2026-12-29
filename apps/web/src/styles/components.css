@@ -175,8 +175,8 @@ body {
 
 .chip.active {
     background: color-mix(in srgb, var(--color-primary) 8%, transparent);
-    border-color: color-mix(in srgb, var(--color-primary) 31%, transparent);
-    color: color-mix(in srgb, var(--color-primary) 84%, white);
+    border-color: var(--color-primary);
+    color: var(--text-primary);
     box-shadow: none;
 }
 .control-row {
@@ -601,13 +601,13 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 
 .cm-percentage {
     font-size: 14px;
-    color: var(--text-secondary);
+    color: var(--text-primary);
     margin-top: 4px;
 }
 
 .cm-label {
     font-size: 14px;
-    color: var(--text-secondary);
+    color: var(--text-primary);
     margin-top: 2px;
 }
 
@@ -650,7 +650,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
     font-size: 14px;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: var(--text-tertiary);
+    color: var(--text-primary);
 }
 
 .cm-metric__value {
