@@ -57,8 +57,6 @@ async function readyAtZero(page: Page, url: string) {
     await ready(page);
     await expect(transport(page)).toHaveAttribute('data-status', 'idle');
     await expectEvidence(page, 0);
-    await lab(page, 'Saved');
-    await expect(page.getByRole('slider', { name: 'Checkpoint timeline' })).toHaveAttribute('aria-valuetext', 'Step 0');
 }
 
 function externalTarget(baseURL: string | undefined, info: TestInfo): string {
@@ -80,9 +78,7 @@ test('non-isolated project hosting loads the real worker and publishes a paired 
         expect(new URL(page.url()).pathname).toBe(new URL(target).pathname);
         expectChunk(observed.resources, target, 'training.worker');
         await page.getByRole('button', { name: 'Run one training step' }).click();
-        await expect(page.locator('section[role="region"][aria-label="Current run"]'))
-            .toContainText(/Full evaluation \d+ at step 1(?![0-9,])/);
-        await expect(transport(page)).toHaveAttribute('data-model-step', '1');
+        await expectEvidence(page, 1);
         expect(observed.errors).toEqual([]);
     } finally {
         await attachHosting(info, target, observed);
@@ -105,6 +101,7 @@ test('project hosting resolves lazy evidence and reopens an unchanged shared rec
         await page.getByRole('tab', { name:'NumPy',exact:true }).click();
         await expect(page.getByRole('tabpanel', { name:'NumPy',exact:true })).toContainText('import numpy as np');
         await lab(page, 'Saved');
+        await expect(page.getByRole('slider', { name: 'Checkpoint timeline' })).toHaveAttribute('aria-valuetext', 'Step 0');
         await expect(page.locator('.saved-runs')).toContainText('Saved evidence includes a recipe and full evaluation, without trained parameters. Applying a recipe starts a fresh model.');
         for (const prefix of ['InspectionPanel', 'CodeExportPanel', 'WorkspaceUtilities']) expectChunk(observed.resources, target, prefix);
         await play(page);

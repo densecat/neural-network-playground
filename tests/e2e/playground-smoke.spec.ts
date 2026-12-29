@@ -302,8 +302,10 @@ test('reduced motion disables shell animation and transitions', async ({ page })
     await load(page);
     await page.getByRole('button', { name:'Play training' }).click();
     await expect(transport(page)).toHaveAttribute('data-status','running');
-    const motion = await page.locator('.atelier button, .atelier-tabs').evaluateAll(nodes => nodes.map(node => ({ animation:getComputedStyle(node).animationName, transition:getComputedStyle(node).transitionDuration })));
-    expect(motion.every(value=>value.animation==='none' && value.transition.split(',').every(duration=>Number.parseFloat(duration)===0))).toBe(true);
+    const motion = await page.locator('.atelier button, .atelier-tabs').evaluateAll(nodes => nodes.map(node => ({ name:node.getAttribute('aria-label') ?? node.textContent, attached:node.isConnected, animation:getComputedStyle(node).animationName, transition:getComputedStyle(node).transitionDuration })));
+    // Listing the offenders names the control when this fails.
+    expect(motion.filter(value=>value.animation!=='none' || !value.transition.split(',').every(duration=>Number.parseFloat(duration)===0))).toEqual([]);
+    expect(motion.length).toBeGreaterThan(0);
     await page.getByRole('button', { name:'Pause training', exact:true }).click();
 });
 
