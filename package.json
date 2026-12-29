@@ -1,6 +1,6 @@
 {
   "name": "neural-network-playground",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "description": "An interactive neural network playground for learning \u2014 inspired by TensorFlow Playground",

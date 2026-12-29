@@ -1,0 +1,26 @@
+# Changelog
+
+## 2.1.0
+
+One screen that visibly learns.
+
+### New
+
+- **Play**, one main screen: the dots, the network and what it believes, under a question such as "Can it fence in the blue dots?". It fits a laptop or a phone without scrolling.
+- A new starting experiment that passes 95% on unseen dots within 1,500 tries, so you can watch it happen.
+- One plain line that says how learning is going, from "Just guessing." to "Got it."
+- **Lab**, one panel for every expert tool: Setup, Numbers, Under the hood, Saved and Code. On a wide screen it opens beside the network.
+
+### Changed
+
+- The play controls moved to the bottom of the screen, with one score and one small curve.
+- Lessons, help and themes are in the ⋯ menu.
+- Setup, Network, Results and Inspect are no longer separate tabs. Everything in them is on Play or in the Lab.
+
+### Fixed
+
+- Safari: the page no longer overflows at 200% zoom.
+- Weak contrast in the confusion matrix in the dark theme, and a code box that could not be scrolled by keyboard.
+- Saved-run tables adapt to the width they have.
+
+Links, saved runs and settings from 2.0 still work. A shared link keeps its own settings.
