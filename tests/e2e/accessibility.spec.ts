@@ -60,6 +60,8 @@ for (const scanCase of SCAN_CASES) {
                 for (const screen of ['Play', ...LAB_SECTIONS] as const) {
                     if (screen === 'Play') await play(page);
                     else await lab(page, screen);
+                    // Some views load on demand; scan what a person ends up seeing.
+                    await expect(page.getByText('Loading workspace…')).toHaveCount(0);
                     const results = await new AxeBuilder({ page }).analyze();
                     const blocking = results.violations.filter(
                         ({ impact }) => impact === 'serious' || impact === 'critical',
