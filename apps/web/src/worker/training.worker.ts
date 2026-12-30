@@ -909,65 +909,34 @@ function withEngineNumericalBoundary<T>(pathPrefix: string, operation: () => T):
     }
 }
 
-function argmax(values: readonly number[]): number {
-    let bestIndex = 0;
-    for (let index = 1; index < values.length; index++) {
-        if (values[index] > values[bestIndex]) bestIndex = index;
-    }
-    return bestIndex;
+function splitCounts(task: CompiledTaskContract): Uint32Array | undefined {
+    if (task.kind === 'regression') return undefined;
+    return new Uint32Array(task.kind === 'binary-classification' ? 4 : 9);
 }
 
-/** Task metrics only; predictive data loss is supplied by the compiled objective. */
+/** Convert the engine's actual × predicted counts into the existing wire shapes. */
 function withTaskMetricsV2(
-    network: Network,
-    inputs: number[][],
-    targets: number[][],
-    task: CompiledTaskContract,
     dataLoss: number,
+    sampleCount: number,
+    counts: Uint32Array | undefined,
 ): EvaluationValues {
-    if (task.kind === 'regression') return { dataLoss };
-
-    if (task.kind === 'binary-classification') {
-        let tp = 0;
-        let tn = 0;
-        let fp = 0;
-        let fn = 0;
-        for (let index = 0; index < inputs.length; index++) {
-            const predicted = network.predict(inputs[index])[0] >= 0.5 ? 1 : 0;
-            const actual = targets[index][0] >= 0.5 ? 1 : 0;
-            if (predicted === 1 && actual === 1) tp++;
-            else if (predicted === 0 && actual === 0) tn++;
-            else if (predicted === 1) fp++;
-            else fn++;
-        }
-        return {
-            dataLoss,
-            accuracy: (tp + tn) / inputs.length,
-            confusionMatrix: { tp, tn, fp, fn },
-        };
+    if (!counts) return { dataLoss };
+    if (counts.length === 4) {
+        const [tn, fp, fn, tp] = counts;
+        return { dataLoss, accuracy: (tp + tn) / sampleCount, confusionMatrix: { tp, tn, fp, fn } };
     }
-
-    const counts: [number, number, number, number, number, number, number, number, number] = [
-        0, 0, 0,
-        0, 0, 0,
-        0, 0, 0,
-    ];
-    let correct = 0;
-    for (let index = 0; index < inputs.length; index++) {
-        const predicted = argmax(network.predict(inputs[index]));
-        const actual = argmax(targets[index]);
-        counts[actual * 3 + predicted]++;
-        if (predicted === actual) correct++;
-    }
-    const confusionMatrix: MulticlassConfusionMatrixData = {
-        classCount: 3,
-        classLabels: [0, 1, 2],
-        counts,
-    };
     return {
         dataLoss,
-        accuracy: correct / inputs.length,
-        confusionMatrix,
+        accuracy: (counts[0] + counts[4] + counts[8]) / sampleCount,
+        confusionMatrix: {
+            classCount: 3,
+            classLabels: [0, 1, 2],
+            counts: [
+                counts[0], counts[1], counts[2],
+                counts[3], counts[4], counts[5],
+                counts[6], counts[7], counts[8],
+            ],
+        },
     };
 }
 
@@ -981,6 +950,8 @@ interface EvaluationNetworkInputs {
 }
 
 function createEvaluationComputationForNetwork(args: EvaluationNetworkInputs) {
+    // Only plain copies leave the split, so the next evaluation can reuse this scratch.
+    const counts = splitCounts(args.compiled.task);
     let cachedTrainObjective: {
         generationId: number;
         revision: number;
@@ -995,34 +966,24 @@ function createEvaluationComputationForNetwork(args: EvaluationNetworkInputs) {
                     args.trainInputs,
                     args.trainTargets,
                     args.compiled.objective,
+                    counts,
                 );
                 cachedTrainObjective = {
                     generationId: model.generationId,
                     revision: model.revision,
                     regularizationPenalty: objective.regularizationPenalty,
                 };
-                return withTaskMetricsV2(
-                    network,
-                    args.trainInputs,
-                    args.trainTargets,
-                    args.compiled.task,
-                    objective.dataLoss,
-                );
+                return withTaskMetricsV2(objective.dataLoss, args.trainInputs.length, counts);
             },
         ),
         evaluateTest: () => withEngineNumericalBoundary('$.evaluation.test', () => {
-            const network = args.getNetwork();
-            return withTaskMetricsV2(
-                network,
+            const dataLoss = args.getNetwork().evaluateDataLoss(
                 args.testInputs,
                 args.testTargets,
-                args.compiled.task,
-                network.evaluateDataLoss(
-                    args.testInputs,
-                    args.testTargets,
-                    args.compiled.objective,
-                ),
+                args.compiled.objective,
+                counts,
             );
+            return withTaskMetricsV2(dataLoss, args.testInputs.length, counts);
         }),
         evaluateRegularizationPenalty: (model: PairedEvaluation['model']) => {
             if (cachedTrainObjective === null
