@@ -47,7 +47,7 @@ import {
     validateSessionCheckpoint,
     validateExperimentRunRecordV2,
     compactEvenly,
-    EXPERIMENT_MEMORY_MAX_EVALUATIONS,
+    compactSavedEvaluations,
     EXPERIMENT_MEMORY_MAX_TRENDS,
     WORKER_PROTOCOL_VERSION,
 } from '@nn-playground/shared';
@@ -2606,6 +2606,12 @@ function resolveBackpropPreviewBatch(): { inputs: number[][]; targets: number[][
 
     const batchSize = compiled.training.batchSize;
     if (state.batchStart === n) {
+        if (batchSize === n) {
+            throw new Error(
+                'Backprop preview is unavailable at the epoch shuffle boundary. Every full-batch step ends an epoch. ' +
+                'Preview before the first step of a new run, or start a run with a smaller batch size.',
+            );
+        }
         throw new Error('Backprop preview is unavailable at the epoch shuffle boundary; step once before previewing.');
     }
     if (state.batchStart < 0 || state.batchStart >= n) {
@@ -2801,10 +2807,7 @@ async function captureRunArtifactNow(
                     capturedHistory.trendHistory,
                     EXPERIMENT_MEMORY_MAX_TRENDS,
                 ),
-                evaluationHistory: compactEvenly(
-                    capturedHistory.evaluationHistory,
-                    EXPERIMENT_MEMORY_MAX_EVALUATIONS,
-                ),
+                evaluationHistory: compactSavedEvaluations(capturedHistory.evaluationHistory),
             },
         };
         const validated = await validateExperimentRunRecordV2(candidate);

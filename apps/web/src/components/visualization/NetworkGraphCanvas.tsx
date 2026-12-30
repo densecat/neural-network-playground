@@ -43,6 +43,7 @@ import {
     nodeRefKey,
     paintEdges,
     paintNodes,
+    resolveEdge,
     shouldRenderEdge,
 } from './networkGraphPainter.ts';
 
@@ -80,7 +81,8 @@ const EMPTY_FEATURES: FeatureFlags = {
 interface TooltipData {
     x: number;
     y: number;
-    text: string[];
+    /** Omitted for a connection: its weight is read at render, so it stays current. */
+    text?: string[];
 }
 
 interface ChangedEdgeDelta {
@@ -578,6 +580,14 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
         [layers, activeFeatures, activation, flat, nodeHealthByKey],
     );
 
+    // Training moves weights under a still pointer, so read the hovered one from the latest frame.
+    const currentEdge = useMemo(() => resolveEdge(flat, hoveredEdge, edgeFilter), [flat, hoveredEdge, edgeFilter]);
+    const tooltipText = tooltip?.text ?? (currentEdge && [
+        `${currentEdge.weight >= 0 ? 'Positive' : 'Negative'} weight: ${toFixedLabel(currentEdge.weight)}`,
+        `Magnitude: ${toFixedLabel(Math.abs(currentEdge.weight))}`,
+        `Layer ${currentEdge.layerIdx}, [${currentEdge.prevIdx}→${currentEdge.nodeIdx}]`,
+    ]);
+
     // ── Paint pass ───────────────────────────────────────────────────────────
     // Triggers on parameter/grid versions (accepted artifacts), layout changes, or hover state.
     useEffect(() => {
@@ -606,7 +616,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
         ctx.save();
         ctx.translate(viewport.panX, viewport.panY);
         ctx.scale(viewport.zoom, viewport.zoom);
-        paintEdges(ctx, nodePositions, flat, hoveredEdge, edgeFilter, {
+        paintEdges(ctx, nodePositions, flat, currentEdge, edgeFilter, {
             highlightedEdgeKeys: controller.model.kind === 'selected' ? controller.model.highlightedEdgeKeys : undefined,
             viewMode,
             changedEdgeKeys,
@@ -622,7 +632,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
         containerSize.height,
         nodePositions,
         flat,
-        hoveredEdge,
+        currentEdge,
         edgeFilter,
         viewMode,
         nodeHealthByKey,
@@ -691,15 +701,7 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
                 ) {
                     setHoveredEdge(edge);
                 }
-                setTooltip({
-                    x: screenX + 12,
-                    y: screenY - 8,
-                    text: [
-                        `${edge.weight >= 0 ? 'Positive' : 'Negative'} weight: ${toFixedLabel(edge.weight)}`,
-                        `Magnitude: ${toFixedLabel(Math.abs(edge.weight))}`,
-                        `Layer ${edge.layerIdx}, [${edge.prevIdx}→${edge.nodeIdx}]`,
-                    ],
-                });
+                setTooltip({ x: screenX + 12, y: screenY - 8 });
                 return;
             }
             if (hoveredEdge) setHoveredEdge(null);
@@ -953,12 +955,12 @@ export function NetworkGraphCanvasView({ controller }: { readonly controller: Ne
             )}
 
             {/* Tooltip */}
-            {tooltip && (
+            {tooltip && tooltipText && (
                 <div
                     className="network-tooltip"
                     style={{ left: tooltip.x, top: tooltip.y }}
                 >
-                    {tooltip.text.map((line, i) => (
+                    {tooltipText.map((line, i) => (
                         <div
                             key={i}
                             className={i === 0 ? 'network-tooltip__title' : 'network-tooltip__detail'}

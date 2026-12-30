@@ -58,6 +58,28 @@ describe('CurrentRunCard', () => {
         });
     });
 
+    it.each([[0, 'Initial evaluation', 'Trained snapshot'], [128, 'Trained snapshot', 'Initial evaluation']])(
+        'describes an idle model at step %i as "%s"', (step, title, other) => {
+            installTrained();
+            const model = { generationId: 1, revision: step, step, epoch: 0 };
+            useTrainingStore.setState({
+                latestEvaluation: {
+                    evaluationId: 1,
+                    trigger: 'initial',
+                    model,
+                    dataset: { generatorVersion: 1, datasetKey: 'd', trainCount: 210, testCount: 90 },
+                    objectiveKey: 'o',
+                    train: { basis: { kind: 'full-split', split: 'train', sampleCount: 210, populationCount: 210 }, values: { dataLoss: 0.7, accuracy: 0.5 } },
+                    test: { basis: { kind: 'full-split', split: 'test', sampleCount: 90, populationCount: 90 }, values: { dataLoss: 0.7, accuracy: 0.5 } },
+                    objective: { regularizationPenalty: 0, trainTotalObjective: 0.7 },
+                },
+            });
+            render(<CurrentRunCard />);
+            expect(screen.getByText(title)).toBeInTheDocument();
+            expect(screen.queryByText(other)).toBeNull();
+        },
+    );
+
     it('opens the catalog data-loss definition without replacing the current-run label', async () => {
         const user = userEvent.setup();
         installTrained();

@@ -56,6 +56,7 @@ describe('ConfigPanel strict V2 transport', () => {
         const restored = await usePlaygroundStore.getState()
             .replaceDocument(DEFAULT_EXPERIMENT_DOCUMENT);
         expect(restored.ok).toBe(true);
+        usePlaygroundStore.getState().acknowledgeRuntimeDocument(currentPrepared()!);
         // Vitest 4 restoreAllMocks no longer resets call history. Zustand copies
         // an earlier test's replaceDocument spy onto each new state object, so
         // clear that retained history explicitly (Vitest 3 did it implicitly).
@@ -323,6 +324,58 @@ describe('ConfigPanel strict V2 transport', () => {
             trainedRecipeSource: 'config-sync', trainedRecipeFingerprint: prepared.identities.recipeFingerprint }));
     }
 
+    it.each([true, false])('expires the old manual link and blocks mixed exports during import (change view=%s)', async (changeView) => {
+        render(<ConfigPanel onReset={vi.fn()} />);
+        const copy = screen.getByRole('button', { name: 'Copy setup link' });
+        const download = screen.getByRole('button', { name: 'Export JSON setup' });
+        const initial = currentPrepared()!;
+        const store = usePlaygroundStore.getState();
+        store.acknowledgeRuntimeDocument(initial);
+        await act(async () => { fireEvent.click(copy); });
+        expect(screen.getByLabelText(/Selectable setup link/)).toHaveValue(window.location.href);
+        const { document } = await stageSetup();
+        fireEvent.click(screen.getByRole('button', { name: 'Apply imported setup' }));
+        await waitFor(() => expect(currentPrepared()?.document).toEqual(document));
+        if (changeView) await act(async () => {
+            await store.editView((view) => ({ ...view, showTestData: !view.showTestData }));
+        });
+        expect(copy).toBeDisabled();
+        expect(download).toBeDisabled();
+        expect(screen.queryByLabelText(/Selectable setup link/)).toBeNull();
+        fireEvent.click(copy);
+        fireEvent.click(download);
+        expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1);
+        expect(URL.createObjectURL).not.toHaveBeenCalled();
+        const applied = currentPrepared()!;
+        store.acknowledgeRuntimeDocument(applied);
+        acknowledge();
+        expect(await screen.findByText(/Imported setup applied/)).toBeInTheDocument();
+        expect(screen.queryByLabelText(/Selectable setup link/)).toBeNull();
+        expect(copy).toBeEnabled();
+        expect(download).toBeEnabled();
+        expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1);
+        await act(async () => { fireEvent.click(copy); });
+        expect(window.location.hash).toBe(encodeExperimentUrl(applied.document));
+        expect(screen.getByLabelText(/Selectable setup link/)).toHaveValue(window.location.href);
+        fireEvent.click(download);
+        const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
+        expect(await blob.text()).toEqual(encodeExperimentJson(applied.document));
+    });
+
+    it('ignores clipboard completion from a no-longer-active document', async () => {
+        const result = deferred<void>();
+        vi.mocked(navigator.clipboard.writeText).mockReturnValueOnce(result.promise);
+        render(<ConfigPanel onReset={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Copy setup link' }));
+        await act(async () => {
+            await usePlaygroundStore.getState().editView((view) => ({ ...view, showTestData: !view.showTestData }));
+            result.resolve();
+            await result.promise;
+        });
+        expect(screen.queryByLabelText(/Selectable setup link/)).toBeNull();
+        expect(screen.queryByText(/URL copied/)).toBeNull();
+    });
+
     it('stages without publication, applies once, and only succeeds after exact worker acknowledgement', async () => {
         const onReset = vi.fn();
         const replace = vi.spyOn(usePlaygroundStore.getState(), 'replaceDocument');
@@ -501,8 +554,10 @@ describe('ConfigPanel strict V2 transport', () => {
         const result = deferred<Awaited<ReturnType<typeof original>>>();
         vi.spyOn(usePlaygroundStore.getState(), 'replaceDocument').mockReturnValueOnce(result.promise);
         fireEvent.click(screen.getByRole('button', { name: 'Apply imported setup' }));
-        const newer = await original(documentWithNoise(before, 33));
-        await act(async () => result.resolve(newer));
+        await act(async () => {
+            const newer = await original(documentWithNoise(before, 33));
+            result.resolve(newer);
+        });
         expect(currentPrepared()?.document.recipe.data.noise).toBe(33);
         expect(screen.queryByText(/Imported setup applied/)).not.toBeInTheDocument();
     });
