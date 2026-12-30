@@ -15,7 +15,7 @@
 // Memory model:
 //   - weights / biases / inputs / outputs / neuron activations are all f32
 //     storage buffers. Updated in place per frame via queue.writeBuffer.
-//   - Layer offsets and per-layer sizes live in a small uniform buffer,
+//   - Layer offsets and per-layer sizes live in small storage buffers,
 //     re-uploaded only on shape change.
 //
 // Synchronization:
@@ -75,9 +75,8 @@ function getGpuActivationId(activation: ActivationType): number {
 //   5 (uniform)              params          — scalars (gridLen, inputSize, …)
 //   6 (storage, read)        layerSizes      — u32[MAX_GPU_LAYERS]
 //   7 (storage, read)        weightOffsets   — u32[MAX_GPU_LAYERS-1]
-//   8 (storage, read)        biasOffsets     — u32[MAX_GPU_LAYERS-1]
-//   9 (storage, read)        neuronOffsets   — u32[MAX_GPU_LAYERS-1]
-//                                              cumulative sum of fanOuts
+//   8 (storage, read)        unitOffsets    — cumulative non-input widths:
+//                                              each neuron has one bias
 
 // Deliberately compact (no comments or alignment): the string ships verbatim in the
 // worker bundle, so the layout documentation above is the reference.
@@ -102,8 +101,7 @@ _pad1:u32,
 @group(0)@binding(5)var<uniform> params:Meta;
 @group(0)@binding(6)var<storage,read> layerSizes:array<u32>;
 @group(0)@binding(7)var<storage,read> weightOffsets:array<u32>;
-@group(0)@binding(8)var<storage,read> biasOffsets:array<u32>;
-@group(0)@binding(9)var<storage,read> neuronOffsets:array<u32>;
+@group(0)@binding(8)var<storage,read> unitOffsets:array<u32>;
 fn apply_activation(x:f32,id:u32)-> f32{
 switch(id){
 case 0u:{return max(0.0,x);}
@@ -142,11 +140,11 @@ for(var l:u32=0u;l < numLayers;l=l+1u){
 let fanIn:u32=layerSizes[l];
 let fanOut:u32=layerSizes[l+1u];
 let wBase:u32=weightOffsets[l];
-let bBase:u32=biasOffsets[l];
+let unitBase:u32=unitOffsets[l];
 let isLast:bool=(l+1u==numLayers);
 let actId:u32=select(params.actHidden,params.actOutput,isLast);
 for(var n:u32=0u;n < fanOut;n=n+1u){
-var sum:f32=biases[bBase+n];
+var sum:f32=biases[unitBase+n];
 let rowStart:u32=wBase+n*fanIn;
 for(var k:u32=0u;k < fanIn;k=k+1u){
 let prevVal:f32=select(bufB[k],bufA[k],srcIsA);
@@ -156,10 +154,9 @@ let out:f32=apply_activation(sum,actId);
 if(srcIsA){bufB[n]=out;}else{bufA[n]=out;}
 }
 if(params.writeNeurons==1u){
-let nBase:u32=neuronOffsets[l];
 for(var n:u32=0u;n < fanOut;n=n+1u){
 let val:f32=select(bufA[n],bufB[n],srcIsA);
-neuronGrids[(nBase+n)*params.gridLen+pixel]=val;
+neuronGrids[(unitBase+n)*params.gridLen+pixel]=val;
 }
 }
 srcIsA=!srcIsA;
@@ -191,17 +188,7 @@ function cumulativeWeightOffsets(layerSizes: number[]): Uint32Array {
     return arr;
 }
 
-function cumulativeBiasOffsets(layerSizes: number[]): Uint32Array {
-    const arr = new Uint32Array(MAX_GPU_LAYERS);
-    let off = 0;
-    for (let l = 0; l < layerSizes.length - 1; l++) {
-        arr[l] = off;
-        off += layerSizes[l + 1];
-    }
-    return arr;
-}
-
-function cumulativeNeuronOffsets(layerSizes: number[]): Uint32Array {
+function cumulativeUnitOffsets(layerSizes: number[]): Uint32Array {
     const arr = new Uint32Array(MAX_GPU_LAYERS);
     let off = 0;
     for (let l = 0; l < layerSizes.length - 1; l++) {
@@ -221,14 +208,6 @@ function totalWeights(layerSizes: number[]): number {
     let total = 0;
     for (let l = 0; l < layerSizes.length - 1; l++) {
         total += layerSizes[l] * layerSizes[l + 1];
-    }
-    return Math.max(1, total);
-}
-
-function totalBiases(layerSizes: number[]): number {
-    let total = 0;
-    for (let l = 0; l < layerSizes.length - 1; l++) {
-        total += layerSizes[l + 1];
     }
     return Math.max(1, total);
 }
@@ -259,8 +238,7 @@ export class WebGPUGridPredictor {
     private metaBuf: GPUBuffer;
     private layerSizesBuf: GPUBuffer;
     private weightOffsetsBuf: GPUBuffer;
-    private biasOffsetsBuf: GPUBuffer;
-    private neuronOffsetsBuf: GPUBuffer;
+    private unitOffsetsBuf: GPUBuffer;
 
     /** Guards to prevent double-mapping readback buffers. */
     private outputMapped = false;
@@ -273,7 +251,6 @@ export class WebGPUGridPredictor {
     private inputSize: number;
     private neuronTotal: number;
     private weightTotal: number;
-    private biasTotal: number;
 
     constructor(args: {
         device: GPUDevice;
@@ -296,7 +273,6 @@ export class WebGPUGridPredictor {
         this.gridLen = args.gridLen;
         this.inputSize = args.layerSizes[0];
         this.weightTotal = totalWeights(args.layerSizes);
-        this.biasTotal = totalBiases(args.layerSizes);
         this.neuronTotal = totalHiddenAndOutput(args.layerSizes);
 
         // ── Buffers ──────────────────────────────────────────────────────
@@ -309,7 +285,7 @@ export class WebGPUGridPredictor {
             usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
         });
         this.biasesBuf = dev.createBuffer({
-            size: this.biasTotal * F32,
+            size: this.neuronTotal * F32,
             usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
         });
         this.inputsBuf = dev.createBuffer({
@@ -345,11 +321,7 @@ export class WebGPUGridPredictor {
             size: MAX_GPU_LAYERS * U32,
             usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
         });
-        this.biasOffsetsBuf = dev.createBuffer({
-            size: MAX_GPU_LAYERS * U32,
-            usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-        });
-        this.neuronOffsetsBuf = dev.createBuffer({
+        this.unitOffsetsBuf = dev.createBuffer({
             size: MAX_GPU_LAYERS * U32,
             usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
         });
@@ -357,8 +329,7 @@ export class WebGPUGridPredictor {
         // Upload offset arrays (constant for this shape).
         dev.queue.writeBuffer(this.layerSizesBuf, 0, paddedLayerSizes(this.layerSizes));
         dev.queue.writeBuffer(this.weightOffsetsBuf, 0, cumulativeWeightOffsets(this.layerSizes));
-        dev.queue.writeBuffer(this.biasOffsetsBuf, 0, cumulativeBiasOffsets(this.layerSizes));
-        dev.queue.writeBuffer(this.neuronOffsetsBuf, 0, cumulativeNeuronOffsets(this.layerSizes));
+        dev.queue.writeBuffer(this.unitOffsetsBuf, 0, cumulativeUnitOffsets(this.layerSizes));
 
         // ── Pipeline ─────────────────────────────────────────────────────
         const layout = this.buildBindGroupLayout();
@@ -387,7 +358,6 @@ export class WebGPUGridPredictor {
                 { binding: 6, visibility: COMPUTE, buffer: ROS },
                 { binding: 7, visibility: COMPUTE, buffer: ROS },
                 { binding: 8, visibility: COMPUTE, buffer: ROS },
-                { binding: 9, visibility: COMPUTE, buffer: ROS },
             ],
         });
     }
@@ -404,8 +374,7 @@ export class WebGPUGridPredictor {
                 { binding: 5, resource: { buffer: this.metaBuf } },
                 { binding: 6, resource: { buffer: this.layerSizesBuf } },
                 { binding: 7, resource: { buffer: this.weightOffsetsBuf } },
-                { binding: 8, resource: { buffer: this.biasOffsetsBuf } },
-                { binding: 9, resource: { buffer: this.neuronOffsetsBuf } },
+                { binding: 8, resource: { buffer: this.unitOffsetsBuf } },
             ],
         });
     }
@@ -415,10 +384,10 @@ export class WebGPUGridPredictor {
         if (flatWeights.length < this.weightTotal) {
             throw new Error('updateWeights: flatWeights too short for this shape');
         }
-        if (flatBiases.length < this.biasTotal) {
+        if (flatBiases.length < this.neuronTotal) {
             throw new Error('updateWeights: flatBiases too short for this shape');
         }
-        // Copy at most weightTotal/biasTotal elements — the engine's flat
+        // Copy at most weightTotal/neuronTotal elements — the engine's flat
         // accessors emit exactly the right size, but be defensive.
         this.device.queue.writeBuffer(
             this.weightsBuf, 0,
@@ -426,7 +395,7 @@ export class WebGPUGridPredictor {
         );
         this.device.queue.writeBuffer(
             this.biasesBuf, 0,
-            flatBiases, 0, this.biasTotal,
+            flatBiases, 0, this.neuronTotal,
         );
     }
 
@@ -547,8 +516,7 @@ export class WebGPUGridPredictor {
         this.metaBuf.destroy();
         this.layerSizesBuf.destroy();
         this.weightOffsetsBuf.destroy();
-        this.biasOffsetsBuf.destroy();
-        this.neuronOffsetsBuf.destroy();
+        this.unitOffsetsBuf.destroy();
     }
 }
 

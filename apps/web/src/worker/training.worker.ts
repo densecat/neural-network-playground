@@ -218,12 +218,10 @@ interface WorkerState {
     /** Timer ID for the internal training loop. */
     trainLoopTimer: ReturnType<typeof setTimeout> | null;
     /**
-     * True when a snapshot has been posted to the main thread but has not yet
-     * been acknowledged (applied to the frame buffer). Used for back-pressure:
-     * while an ack is outstanding, the worker keeps training but skips further
-     * postMessage calls so the transferable queue doesn't grow unbounded.
+     * Owns a single in-progress or posted live frame. Object identity also
+     * invalidates awaited producers across a Stop/Play on the same network.
      */
-    awaitingAck: boolean;
+    frameLease: SnapshotPipelineIdentity | null;
 }
 
 interface V2RuntimeCheckpoint {
@@ -300,7 +298,7 @@ export interface ObjectiveLandscapeResponseV2 {
 // side is being torn down (stop, rebuild) so that a new run starts fresh
 // instead of waiting for an ack that will never arrive.
 function resetAck(): void {
-    state.awaitingAck = false;
+    state.frameLease = null;
 }
 
 // Post the shared-buffers handshake. Called after SAB alloc (shape change)
@@ -332,6 +330,7 @@ function postStatus(status: WorkerStatusMessage['status'], pauseReason?: PauseRe
         type: 'status',
         protocolVersion: WORKER_PROTOCOL_VERSION,
         runId: state.runId,
+        modelRevision: state.network!.getRevision(),
         status,
     };
     if (pauseReason !== undefined) {
@@ -430,7 +429,7 @@ const state: WorkerState = {
     snapshotId: 0,
     stepsPerFrame: 5,
     trainLoopTimer: null,
-    awaitingAck: false,
+    frameLease: null,
 };
 
 function buildCheckpointTimeline(ring: CheckpointRing = state): CheckpointTimeline {
@@ -731,6 +730,7 @@ export function setGpuPredictorForTests(
         | 'dispose'
     > | null,
 ): void {
+    gpuSession = { setupStarted: predictor !== null, busy: false };
     state.gpuPredictor = predictor as WebGPUGridPredictor | null;
 }
 
@@ -1237,9 +1237,7 @@ function commitV2Runtime(prepared: PreparedExperimentDocumentV2): WorkerExperime
 
     Object.assign(state, previousState);
     stopInternalLoop();
-    if (state.gpuPredictor) {
-        try { state.gpuPredictor.dispose(); } catch { /* best-effort cleanup */ }
-    }
+    resetGpuSession();
     Object.assign(state, committedState);
     try {
         postSharedBuffersHandshake();
@@ -1299,223 +1297,165 @@ export function selectWebGpuGridReadbackMode(args: {
     return neuronReadbackBytes <= MAX_WEBGPU_NEURON_READBACK_BYTES ? 'withNeurons' : 'cpu';
 }
 
-function gpuPredictorSignature(): string | null {
-    if (!state.network || !state.networkConfig || !state.gridInputsFlat) return null;
-    const layerSizes = [
-        state.networkConfig.inputSize,
-        ...state.networkConfig.hiddenLayers,
-        state.networkConfig.outputSize,
-    ];
-    return [
-        state.runId,
-        layerSizes.join(','),
-        state.gridInputs.length,
-        state.networkConfig.activation,
-        state.networkConfig.outputActivation,
-    ].join('|');
+// A session lasts only until a successful generation/restore commit or a
+// GPU toggle. Keep staging separate: late device writes must never target
+// worker-owned CPU arrays, transferred buffers, or a newer session.
+interface GpuSession {
+    setupStarted: boolean;
+    busy: boolean;
+    output?: Float32Array;
+    neurons?: Float32Array;
+}
+let gpuSession: GpuSession = { setupStarted: false, busy: false };
+
+function disposeGpuPredictor(predictor: WebGPUGridPredictor | null): void {
+    try { predictor?.dispose(); } catch { /* best-effort cleanup */ }
 }
 
-// Lazily allocate a WebGPUGridPredictor matching the current network shape.
-// The first call after a build (or after the user toggles GPU on) does the
-// async device + pipeline init; subsequent calls return the cached instance.
-// Returns null when WebGPU is unavailable, the user hasn't opted in, or the
-// network shape exceeds the shader's compile-time caps. Callers always
-// fall back to the CPU predictor.
-async function ensureGpuPredictor(): Promise<WebGPUGridPredictor | null> {
-    if (!state.gpuEnabled) return null;
-    if (state.gpuPredictor) return state.gpuPredictor;
-    if (!state.network || !state.networkConfig || !state.gridInputsFlat) return null;
+function resetGpuSession(): void {
+    gpuSession = { setupStarted: false, busy: false };
+    disposeGpuPredictor(state.gpuPredictor);
+    state.gpuPredictor = null;
+    state.gridFreshFromGpu = false;
+}
 
-    const runId = state.runId;
-    const signature = gpuPredictorSignature();
-    if (signature === null) return null;
-
+// Setup is optional and never holds the visual lease. While the device is
+// pending, unavailable or failed, training continues with normal CPU plots.
+async function initializeGpuPredictor(session: GpuSession): Promise<void> {
+    const { network, networkConfig, gridInputsFlat, runId } = state;
+    if (!network || !networkConfig || !gridInputsFlat) return;
+    const current = (): boolean => session === gpuSession && state.gpuEnabled
+        && state.runId === runId && state.network === network;
     const layerSizes = [
-        state.networkConfig.inputSize,
-        ...state.networkConfig.hiddenLayers,
-        state.networkConfig.outputSize,
+        networkConfig.inputSize,
+        ...networkConfig.hiddenLayers,
+        networkConfig.outputSize,
     ];
-    if (exceedsGpuShape(layerSizes)) return null;
+    if (exceedsGpuShape(layerSizes)) return;
 
-    const device = await detectWebGPUForRuntime();
-    if (!state.gpuEnabled
-        || state.runId !== runId
-        || gpuPredictorSignature() !== signature) return null;
-    if (!device) return null;
-
+    let predictor: WebGPUGridPredictor | null = null;
     try {
-        const predictor = createWebGPUGridPredictorForRuntime({
+        const device = await detectWebGPUForRuntime();
+        if (!device || !current()) return;
+        predictor = createWebGPUGridPredictorForRuntime({
             device,
             layerSizes,
             gridLen: state.gridInputs.length,
-            hiddenActivation: state.networkConfig.activation,
-            outputActivation: state.networkConfig.outputActivation,
+            hiddenActivation: networkConfig.activation,
+            outputActivation: networkConfig.outputActivation,
         });
-        // Grid inputs are constant per shape — upload once and never again
-        // until the next shape change disposes this predictor.
-        predictor.setGridInputs(state.gridInputsFlat);
-        if (!state.gpuEnabled
-            || state.runId !== runId
-            || gpuPredictorSignature() !== signature) {
-            predictor.dispose();
-            return null;
-        }
-        state.gpuPredictor = predictor;
-        return predictor;
+        predictor.setGridInputs(gridInputsFlat);
+        if (current()) state.gpuPredictor = predictor;
+        else disposeGpuPredictor(predictor);
     } catch (err) {
-        console.warn('[worker] GPU predictor init failed, falling back to CPU', err);
-        state.gpuPredictor = null;
-        return null;
+        disposeGpuPredictor(predictor);
+        if (current()) console.warn('[worker] GPU predictor init failed, falling back to CPU', err);
     }
 }
 
-/**
- * If the demand cadence says it's time to recompute the grid AND a GPU
- * predictor is available, run the GPU prediction into the existing
- * pre-allocated grid buffers and set `gridFreshFromGpu` so the upcoming
- * `computeSnapshot` call skips its CPU branch.
- *
- * On any failure the function silently returns; `computeSnapshot`'s CPU
- * branch then runs as if the GPU path didn't exist. This is the right
- * behaviour for an "accelerator" — never block the user when it breaks.
- */
-async function runGpuGridIfDue(): Promise<void> {
-    if (!state.network) return;
-    if (state.networkConfig?.outputSize !== 1) return;
-    const { demand } = state;
-    const wantGrid = demand.needDecisionBoundary || demand.needNeuronGrids;
-    const due =
-        wantGrid &&
-        state.gridStale &&
-        state.snapshotsSinceLastGrid >= demand.gridInterval;
-    if (!due) return;
-    if (!state.outputGridBuffer || !state.neuronGridsBuffer) return;
+/** Never wait longer than one scheduled tick for an optional device read.
+ * Racing attaches a rejection handler to the original promise even after
+ * the timeout; the caller retires that predictor and its staging arrays. */
+async function withinGridBudget(readback: Promise<void>): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        await Promise.race([
+            readback,
+            new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error('GPU grid readback timed out')), TRAIN_TICK_INTERVAL_MS);
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
-    const readbackMode = selectWebGpuGridReadbackMode({
+async function runGpuGridIfDue(): Promise<void> {
+    const {
+        network, demand, runId, frameLease, gpuPredictor: predictor,
+        outputGridBuffer: output, neuronGridsBuffer: neurons,
+    } = state;
+    if (!network || !state.gpuEnabled || state.networkConfig?.outputSize !== 1) return;
+    if (!state.gridStale || state.snapshotsSinceLastGrid < demand.gridInterval || !output || !neurons) return;
+    const mode = selectWebGpuGridReadbackMode({
         needDecisionBoundary: demand.needDecisionBoundary,
         needNeuronGrids: demand.needNeuronGrids,
         gridLen: state.gridInputs.length,
-        neuronCount: state.network.getTotalNeuronCount(),
+        neuronCount: network.getTotalNeuronCount(),
     });
-    if (readbackMode === 'none' || readbackMode === 'cpu') return;
+    if (mode === 'none' || mode === 'cpu') return;
 
-    const requestedNetwork = state.network;
-    const requestedRunId = state.runId;
-    const requestedRevision = requestedNetwork.getRevision();
-    const requestedMutationSequence = v2MutationSequence;
-    const requestedDemand = state.demand;
-    const requestedGpuEnabled = state.gpuEnabled;
-    const requestedOutputBuffer = state.outputGridBuffer;
-    const requestedNeuronBuffer = state.neuronGridsBuffer;
-    const requestIsCurrent = (): boolean => (
-        state.network === requestedNetwork
-        && state.runId === requestedRunId
-        && state.network.getRevision() === requestedRevision
-        && v2MutationSequence === requestedMutationSequence
-        && state.demand === requestedDemand
-        && state.gpuEnabled === requestedGpuEnabled
-        && state.outputGridBuffer === requestedOutputBuffer
-        && state.neuronGridsBuffer === requestedNeuronBuffer
-    );
-    const forceCpuFallback = (): void => {
-        // A generation replacement owns different network and buffer objects.
-        // Its readiness must not be disturbed by completion of the discarded
-        // predecessor. A revision-only race reuses the captured objects and
-        // therefore must overwrite the stale readback on the CPU.
-        if (state.network !== requestedNetwork
-            || state.outputGridBuffer !== requestedOutputBuffer
-            || state.neuronGridsBuffer !== requestedNeuronBuffer) {
-            return;
+    const session = gpuSession;
+    if (!predictor) {
+        if (!session.setupStarted) {
+            session.setupStarted = true;
+            void initializeGpuPredictor(session);
         }
-        state.gridFreshFromGpu = false;
-        state.gridStale = true;
-        state.snapshotsSinceLastGrid = Math.max(
-            state.snapshotsSinceLastGrid,
-            state.demand.gridInterval,
-        );
-    };
-
-    const predictor = await ensureGpuPredictor();
-    if (!requestIsCurrent()) {
-        forceCpuFallback();
         return;
     }
-    if (!predictor) return;
+    // A quick Pause/Play can replace the visual lease while the previous
+    // device still owns an outstanding readback. Do not overlap mappings.
+    if (session.busy) return;
+    const revision = network.getRevision();
+    const mutationSequence = v2MutationSequence;
+    const ownsBuffers = (): boolean => state.frameLease === frameLease
+        && state.runId === runId && state.network === network
+        && state.outputGridBuffer === output && state.neuronGridsBuffer === neurons;
+    const current = (): boolean => ownsBuffers() && network.getRevision() === revision
+        && v2MutationSequence === mutationSequence && state.demand === demand
+        && state.gpuEnabled && gpuSession === session && state.gpuPredictor === predictor;
 
-    const readbackIdentity = {
-        runId: requestedRunId,
-        revision: requestedRevision,
-        mutationSequence: requestedMutationSequence,
-        demand: requestedDemand,
-        gpuEnabled: requestedGpuEnabled,
-        readbackMode,
-        network: requestedNetwork,
-        predictor,
-        outputBuffer: requestedOutputBuffer,
-        neuronBuffer: requestedNeuronBuffer,
-    };
-    const readbackIsCurrent = (): boolean => (
-        state.runId === readbackIdentity.runId
-        && state.network === readbackIdentity.network
-        && state.network.getRevision() === readbackIdentity.revision
-        && v2MutationSequence === readbackIdentity.mutationSequence
-        && state.demand === readbackIdentity.demand
-        && state.gpuEnabled === readbackIdentity.gpuEnabled
-        && selectWebGpuGridReadbackMode({
-            needDecisionBoundary: state.demand.needDecisionBoundary,
-            needNeuronGrids: state.demand.needNeuronGrids,
-            gridLen: state.gridInputs.length,
-            neuronCount: state.network.getTotalNeuronCount(),
-        }) === readbackIdentity.readbackMode
-        && state.gpuPredictor === readbackIdentity.predictor
-        && state.outputGridBuffer === readbackIdentity.outputBuffer
-        && state.neuronGridsBuffer === readbackIdentity.neuronBuffer
-    );
-
+    session.busy = true;
     try {
-        // Push the latest weights to the GPU. Float32 representability is a
-        // scientific boundary, so typed failures become terminal divergence.
-        const flat = readbackIdentity.network.getWeightsFlat();
-        predictor.updateWeights(flat.buffer, readbackIdentity.network.getBiasesFlat());
+        const flat = network.getWeightsFlat();
+        predictor.updateWeights(flat.buffer, network.getBiasesFlat());
+        const stagedOutput = session.output ??= new Float32Array(output.length);
+        const stagedNeurons = mode === 'withNeurons'
+            ? (session.neurons ??= new Float32Array(neurons.length))
+            : null;
         workerPerfMark('perf:worker:predictGridGpu:start');
-        if (readbackMode === 'withNeurons') {
-            await predictor.predictGridWithNeuronsInto(
-                readbackIdentity.outputBuffer,
-                readbackIdentity.neuronBuffer,
-            );
-        } else {
-            await predictor.predictGridInto(readbackIdentity.outputBuffer);
-        }
+        await withinGridBudget(stagedNeurons
+            ? predictor.predictGridWithNeuronsInto(stagedOutput, stagedNeurons)
+            : predictor.predictGridInto(stagedOutput));
         workerPerfMeasure('perf:worker:predictGridGpu', 'perf:worker:predictGridGpu:start');
-        if (!readbackIsCurrent()) {
-            forceCpuFallback();
-            return;
-        }
-        for (let index = 0; index < readbackIdentity.outputBuffer.length; index++) {
-            const value = readbackIdentity.outputBuffer[index];
-            if (!Number.isFinite(value)) {
-                throw new NonFiniteNumericalError(`predictionGrid.output[${index}]`, value);
-            }
-        }
-        if (readbackMode === 'withNeurons') {
-            for (let index = 0; index < readbackIdentity.neuronBuffer.length; index++) {
-                const value = readbackIdentity.neuronBuffer[index];
-                if (!Number.isFinite(value)) {
-                    throw new NonFiniteNumericalError(`predictionGrid.neurons[${index}]`, value);
+        if (current()) {
+            for (let index = 0; index < stagedOutput.length; index++) {
+                if (!Number.isFinite(stagedOutput[index])) {
+                    throw new NonFiniteNumericalError(`predictionGrid.output[${index}]`, stagedOutput[index]);
                 }
             }
-        }
-        state.gridFreshFromGpu = true;
-    } catch (err) {
-        if (!readbackIsCurrent()) {
-            forceCpuFallback();
+            if (stagedNeurons) {
+                for (let index = 0; index < stagedNeurons.length; index++) {
+                    if (!Number.isFinite(stagedNeurons[index])) {
+                        throw new NonFiniteNumericalError(`predictionGrid.neurons[${index}]`, stagedNeurons[index]);
+                    }
+                }
+            }
+            output.set(stagedOutput);
+            if (stagedNeurons) neurons.set(stagedNeurons);
+            state.gridFreshFromGpu = true;
             return;
         }
+    } catch (err) {
         if (err instanceof NonFiniteNumericalError) {
-            throw new TerminalDivergenceError(`$.gpu.${err.path}`, err.value);
+            if (current()) throw new TerminalDivergenceError(`$.gpu.${err.path}`, err.value);
+        } else if (gpuSession === session && state.gpuPredictor === predictor) {
+            // A timed-out mapping may still be in flight, or its sibling may
+            // have rejected first. Do not queue another request on this device
+            // path until a deliberate toggle/reset creates a new session.
+            disposeGpuPredictor(predictor);
+            state.gpuPredictor = null;
+            console.warn('[worker] GPU grid prediction failed, falling back to CPU', err);
         }
-        console.warn('[worker] GPU grid prediction failed, falling back to CPU', err);
-        forceCpuFallback();
+    } finally {
+        session.busy = false;
+    }
+    if (ownsBuffers()) {
+        // Demand or the model changed while waiting. Refresh the now-current
+        // projection on CPU, never an obsolete producer's replacement.
+        state.gridFreshFromGpu = false;
+        state.gridStale = true;
+        state.snapshotsSinceLastGrid = Math.max(state.snapshotsSinceLastGrid, state.demand.gridInterval);
     }
 }
 
@@ -2207,6 +2147,7 @@ function trainOneStepV2(): {
 // ── Internal training loop (worker-driven) ──
 
 const TRAIN_TICK_INTERVAL_MS = 1000 / 60;
+let playbackSession = 0;
 
 /**
  * Cancel a pending training tick. Generation swaps and restores must cancel
@@ -2222,21 +2163,25 @@ function clearTrainLoopTimer(): void {
 
 function scheduleNextTick(): void {
     if (state.trainLoopTimer !== null || !state.running) return;
+    const owner = playbackSession;
     state.trainLoopTimer = setTimeout(() => {
         state.trainLoopTimer = null;
         if (!state.running) return;
         // Timer-driven V2 batches share the same scientific mutation lane as
         // RPC capture/reset/step so an awaited capture stays exclusive.
-        void enqueueV2Mutation(() => trainTick());
+        void enqueueV2Mutation(() => {
+            if (owner === playbackSession) trainTick();
+        });
     }, TRAIN_TICK_INTERVAL_MS);
 }
 
 // Snapshot pipeline split out from trainTick so the GPU grid pre-fill
 // (AS-4) can be awaited without forcing the whole tick to be async. The
-// back-pressure gate `state.awaitingAck` is set BEFORE we enter this
+// back-pressure gate `state.frameLease` is set BEFORE we enter this
 // async work, so subsequent ticks skip their snapshot block until the
 // main thread acks.
 interface SnapshotPipelineIdentity {
+    snapshotId: number | null;
     readonly runId: number;
     readonly network: Network | null;
 }
@@ -2254,7 +2199,8 @@ async function produceAndPostSnapshot(
     if (!branchComplete) await runGpuGridIfDue();
     // An awaited predecessor must never continue packing against a replacement
     // generation or interfere with its independent backpressure lifecycle.
-    if (state.runId !== identity.runId || state.network !== identity.network) return;
+    if (state.frameLease !== identity
+        || state.runId !== identity.runId || state.network !== identity.network) return;
     if (!branchComplete && limitStepsToBranchBudget(1) === 0) return;
 
     // Live evidence is transport-coalesced to one current signal per visual
@@ -2319,6 +2265,7 @@ async function produceAndPostSnapshot(
         '$.snapshot.parameters',
         () => packSnapshotMessage(snap),
     );
+    identity.snapshotId = message.snapshotId;
     state.streamPort.postMessage(message, transferables);
     const pauseReason = branchComplete && stopEvaluation?.pauseReason !== 'diverged'
         ? 'max-steps'
@@ -2353,20 +2300,21 @@ function trainTick(): void {
             // Back-pressure: skip snapshot computation + posting while the main
             // thread hasn't yet applied the previous frame. Training still
             // progresses; the UI just coalesces to its render rate.
-            if (!state.awaitingAck) {
+            if (state.frameLease === null) {
                 // Gate first so concurrent ticks don't fire while the GPU
                 // pre-fill awaits the device. The ack will land after
                 // postMessage in produceAndPostSnapshot() completes.
-                state.awaitingAck = true;
                 const pipelineIdentity: SnapshotPipelineIdentity = {
+                    snapshotId: null,
                     runId: state.runId,
                     network: state.network,
                 };
+                state.frameLease = pipelineIdentity;
                 produceAndPostSnapshot(pipelineIdentity, branchComplete).catch((err) => {
-                    if (state.runId !== pipelineIdentity.runId
+                    if (state.frameLease !== pipelineIdentity
+                        || state.runId !== pipelineIdentity.runId
                         || state.network !== pipelineIdentity.network) return;
                     if (!branchComplete && limitStepsToBranchBudget(1) === 0) return;
-                    state.awaitingAck = false;
                     stopInternalLoop();
                     if (err instanceof TerminalDivergenceError) {
                         postTerminalDivergenceForPhase(err, 'evaluation');
@@ -2397,6 +2345,8 @@ function limitStepsToBranchBudget(requestedSteps: number): number {
 }
 
 function startInternalLoop(): void {
+    clearTrainLoopTimer();
+    playbackSession++;
     // Clear any stale gate from a previous run — no outstanding ack at start.
     resetAck();
     state.running = true;
@@ -2404,6 +2354,7 @@ function startInternalLoop(): void {
 }
 
 function stopInternalLoop(): void {
+    playbackSession++;
     state.running = false;
     clearTrainLoopTimer();
     // Drop the gate — a paused loop must not block a later resume on an ack
@@ -2498,7 +2449,11 @@ function handleStreamCommand(cmd: unknown): void {
                         // publish grids and weights for the evaluated model.
                         if (state.streamPort) {
                             prepareStoppedSnapshot(evaluation, false);
-                            const { message, transferables } = packSnapshotMessage(computeSnapshot({ lightweight: true }));
+                            const snapshot = computeSnapshot({ lightweight: true });
+                            const { message, transferables } = withEngineNumericalBoundary(
+                                '$.snapshot.parameters',
+                                () => packSnapshotMessage(snapshot),
+                            );
                             state.streamPort.postMessage(message, transferables);
                         }
                     }
@@ -2516,9 +2471,8 @@ function handleStreamCommand(cmd: unknown): void {
                 break;
 
             case 'frameAck':
-                // Main thread applied the previous snapshot — free the gate so
-                // the next trainTick is allowed to post again.
-                state.awaitingAck = false;
+                if (state.frameLease?.runId === cmd.runId
+                    && state.frameLease.snapshotId === cmd.snapshotId) resetAck();
                 break;
         }
     } catch (err) {
@@ -2606,6 +2560,12 @@ function resolveBackpropPreviewBatch(): { inputs: number[][]; targets: number[][
 
     const batchSize = compiled.training.batchSize;
     if (state.batchStart === n) {
+        if (batchSize === n) {
+            throw new Error(
+                'Backprop preview is unavailable at the epoch shuffle boundary. Every full-batch step ends an epoch. ' +
+                'Preview before the first step of a new run, or start a run with a smaller batch size.',
+            );
+        }
         throw new Error('Backprop preview is unavailable at the epoch shuffle boundary; step once before previewing.');
     }
     if (state.batchStart < 0 || state.batchStart >= n) {
@@ -3054,9 +3014,7 @@ function navigateCheckpointV2Now(
         // the monotonic pair, then swap complete references synchronously.
         stopInternalLoop();
         beginV2Mutation();
-        if (state.gpuPredictor) {
-            try { state.gpuPredictor.dispose(); } catch { /* best-effort invalidation */ }
-        }
+        resetGpuSession();
         prepared.commitEvaluation();
         epochRef.value = checkpoint.cursor.epoch;
         state.v2NetworkRef!.value = prepared.network;
@@ -3279,9 +3237,8 @@ export const workerApi = {
     setWebGpuEnabled(enabled: boolean): void {
         if (state.gpuEnabled === enabled) return;
         state.gpuEnabled = enabled;
-        if (!enabled && state.gpuPredictor) {
-            try { state.gpuPredictor.dispose(); } catch { /* ignore */ }
-            state.gpuPredictor = null;
+        resetGpuSession();
+        if (!enabled) {
             // Force the next snapshot to recompute grids on the CPU so the
             // UI doesn't keep reading stale GPU output.
             state.gridStale = true;

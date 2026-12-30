@@ -674,6 +674,33 @@ describe('workerBridge error paths', () => {
         expect(receivedMessages).toEqual([fixtures.evidence]);
     });
 
+    it('fences stale terminal status and live evidence after same-run Restore without losing newer fields', async () => {
+        const { evidence } = await createScientificTrustFixtures();
+        const old = evidence.liveSignal!.model;
+        await setupStreamChannel();
+        const listener = getRegisteredStreamListener();
+        newRunTo(old.generationId);
+        const floor = old.revision + 1;
+        discardPendingSnapshot(old.generationId, floor);
+        const terminal = {
+            type: 'status', protocolVersion: 2, status: 'paused', pauseReason: 'max-steps',
+            runId: old.generationId, modelRevision: old.revision,
+        };
+        listener({ data: terminal } as MessageEvent);
+        listener({ data: evidence } as MessageEvent);
+        expect(receivedMessages).toEqual([]);
+        const latestEvaluation = {
+            ...evidence.latestEvaluation!,
+            model: { ...evidence.latestEvaluation!.model, revision: floor },
+        };
+        listener({ data: { ...evidence, latestEvaluation } } as MessageEvent);
+        const current = { ...terminal, modelRevision: floor };
+        listener({ data: current } as MessageEvent);
+        expect(receivedMessages).toEqual([
+            { type: 'evidence', protocolVersion: 2, latestEvaluation }, current,
+        ]);
+    });
+
     it('always surfaces a structured V2 worker error', async () => {
         await setupStreamChannel();
         const listener = getRegisteredStreamListener();
@@ -943,7 +970,9 @@ describe('workerBridge streamed snapshots', () => {
         expect(receivedMessages).toHaveLength(1);
         expect(receivedMessages[0].msg.type).toBe('snapshot');
         expect(receivedMessages[0].frameVersion).toBe(frame.version);
-        expect(fakePort1.postMessage).toHaveBeenCalledWith({ type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION });
+        expect(fakePort1.postMessage).toHaveBeenCalledWith({
+            type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION, runId: 1, snapshotId: 1,
+        });
     });
 
     it('discards and acknowledges a queued same-run snapshot before restore publication', () => {
@@ -957,7 +986,9 @@ describe('workerBridge streamed snapshots', () => {
 
         expect(getFrameBuffer().version).toBe(startVersion);
         expect(receivedMessages).toEqual([]);
-        expect(fakePort1.postMessage).toHaveBeenCalledWith({ type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION });
+        expect(fakePort1.postMessage).toHaveBeenCalledWith({
+            type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION, runId: 1, snapshotId: 1,
+        });
 
         // Discard is not a run reset: the consumed snapshot ID remains fenced.
         listener({ data: makeStrictSnapshotMessage(1) } as MessageEvent);
@@ -976,7 +1007,9 @@ describe('workerBridge streamed snapshots', () => {
 
         expect(getFrameBuffer().version).toBe(startVersion);
         expect(receivedMessages).toEqual([]);
-        expect(fakePort1.postMessage).toHaveBeenCalledWith({ type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION });
+        expect(fakePort1.postMessage).toHaveBeenCalledWith({
+            type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION, runId: 1, snapshotId: 4,
+        });
 
         listener({ data: makeStrictSnapshotMessage(5) } as MessageEvent);
         runNextAnimationFrame();
@@ -1851,7 +1884,9 @@ describe('workerBridge streamed snapshots', () => {
         expect(frame.outputGrid).toEqual(new Float32Array([0.8, 0.7, 0.6, 0.5]));
         expect(frame.neuronGrids).toEqual(new Float32Array([0.1, 0.2, 0.3, 0.4]));
         expect(frame.neuronGridLayout).toEqual({ count: 1, gridSize: 2 });
-        expect(fakePort1.postMessage).toHaveBeenCalledWith({ type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION });
+        expect(fakePort1.postMessage).toHaveBeenCalledWith({
+            type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION, runId: 1, snapshotId: 1,
+        });
     });
 
     it('rejects malformed shared-buffer lengths without replacing the installed transport', () => {
@@ -1977,7 +2012,9 @@ describe('workerBridge streamed snapshots', () => {
         listener({ data: makeStrictSnapshotMessage(1) } as MessageEvent);
         expect(getFrameBuffer().outputGrid).toBeInstanceOf(Float32Array);
         expect(receivedMessages.at(-1)?.msg).toMatchObject({ type: 'snapshot', snapshotId: 1 });
-        expect(fakePort1.postMessage).toHaveBeenCalledWith({ type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION });
+        expect(fakePort1.postMessage).toHaveBeenCalledWith({
+            type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION, runId: 1, snapshotId: 1,
+        });
         expect(rafCallback).toBeNull();
     });
 
@@ -2036,7 +2073,9 @@ describe('workerBridge streamed snapshots', () => {
         expect((receivedMessages[0].msg as { type: 'status'; pauseReason?: string }).pauseReason).toBe('diverged');
         expect((receivedMessages[1].msg as WorkerSnapshotMessage).snapshotId).toBe(3);
         expect(getFrameBuffer().outputGrid).toEqual(new Float32Array([3, 3, 3, 3]));
-        expect(fakePort1.postMessage).toHaveBeenCalledWith({ type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION });
+        expect(fakePort1.postMessage).toHaveBeenCalledWith({
+            type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION, runId: 1, snapshotId: 3,
+        });
     });
 
     it('stops the render loop on a frame-application failure but still acks and stays restartable', () => {
@@ -2055,8 +2094,7 @@ describe('workerBridge streamed snapshots', () => {
         expect(getFrameBuffer()).toBe(before);
         // The back-pressure gate must never wedge shut.
         expect(fakePort1.postMessage).toHaveBeenCalledWith({
-            type: 'frameAck',
-            protocolVersion: WORKER_PROTOCOL_VERSION,
+            type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION, runId: 1, snapshotId: 1,
         });
         // A later frame cannot bypass the failed-application recovery fence.
         expect(rafCallback).toBeNull();
@@ -2100,8 +2138,7 @@ describe('workerBridge streamed snapshots', () => {
 
         expect(receivedMessages.at(-1)?.msg).toMatchObject({ type: 'snapshot', snapshotId: 4 });
         expect(fakePort1.postMessage).toHaveBeenCalledWith({
-            type: 'frameAck',
-            protocolVersion: WORKER_PROTOCOL_VERSION,
+            type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION, runId: 1, snapshotId: 4,
         });
         // stopRenderLoop ran from inside the rAF callback; the loop must stay stopped.
         expect(rafCallback).toBeNull();
@@ -2121,8 +2158,7 @@ describe('workerBridge streamed snapshots', () => {
         expect(fakePort1.close).toHaveBeenCalledTimes(1);
         // Even a failed final frame releases the back-pressure gate.
         expect(fakePort1.postMessage).toHaveBeenCalledWith({
-            type: 'frameAck',
-            protocolVersion: WORKER_PROTOCOL_VERSION,
+            type: 'frameAck', protocolVersion: WORKER_PROTOCOL_VERSION, runId: 1, snapshotId: 5,
         });
     });
 });

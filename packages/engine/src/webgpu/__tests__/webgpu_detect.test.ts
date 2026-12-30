@@ -4,6 +4,27 @@ import { detectWebGPU, resetWebGPUDetectionCache } from '../detect.js';
 describe('detectWebGPU', () => {
     afterEach(() => {
         resetWebGPUDetectionCache();
+        vi.unstubAllGlobals();
+    });
+
+    it.each([7, 8, 16])('requires exactly eight storage slots (adapter offers %i)', async (limit) => {
+        const device = {};
+        const requestDevice = vi.fn().mockResolvedValue(device);
+        const requestAdapter = vi.fn().mockResolvedValue({
+            limits: { maxStorageBuffersPerShaderStage: limit }, requestDevice,
+        });
+        vi.stubGlobal('navigator', { gpu: { requestAdapter } });
+        const result = await detectWebGPU();
+        expect(result).toBe(limit >= 8 ? device : null);
+        if (limit < 8) {
+            expect(requestDevice).not.toHaveBeenCalled();
+        } else {
+            expect(requestDevice).toHaveBeenCalledWith({
+                requiredLimits: { maxStorageBuffersPerShaderStage: 8 },
+            });
+        }
+        expect(await detectWebGPU()).toBe(result);
+        expect(requestAdapter).toHaveBeenCalledOnce();
     });
 
     it('returns null in environments without navigator.gpu', async () => {
