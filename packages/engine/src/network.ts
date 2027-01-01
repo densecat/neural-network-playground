@@ -54,6 +54,7 @@ import { initWeightsInto, initBiasesInto } from './initialization.js';
 import { transformPoint } from './features.js';
 import type { FeatureSpec } from './features.js';
 import { PRNG } from './prng.js';
+import { checkedAdamParameter } from './optimizers.js';
 import { NonFiniteNumericalError } from './numericalError.js';
 
 type NetworkActivationKind = ActivationType | 'softmax';
@@ -120,6 +121,15 @@ function stableSigmoidScalar(x: number): number {
 }
 function actSoftplus(pre: Buf, out: Buf, n: number): void {
     for (let i = 0; i < n; i++) out[i] = stableSoftplusScalar(pre[i]);
+}
+
+/** Strict comparison preserves the lowest index on ties, before Float32 display conversion. */
+function winningClass(values: ArrayLike<number>): number {
+    let best = 0;
+    for (let k = 1; k < values.length; k++) {
+        if (values[k] > values[best]) best = k;
+    }
+    return best;
 }
 
 function actSoftmax(pre: Buf, out: Buf, n: number): void {
@@ -635,10 +645,6 @@ function computeCompiledLearningRate(
     }
 }
 
-function optimizerStateKind(optimizer: OptimizerSpecV2): TrainingConfig['optimizer'] {
-    return optimizer.kind === 'sgd-momentum' ? 'sgdMomentum' : optimizer.kind;
-}
-
 function normalizePositiveIntegerOption(
     value: number | undefined,
     name: string,
@@ -870,6 +876,20 @@ function toLossLandscapeParameter(parameter: LossLandscapeInternalParameter): Lo
     };
 }
 
+type AdamDraft = {
+    parameters: Float64Array;
+    firstMoments: Float64Array;
+    secondMoments: Float64Array;
+};
+
+function createAdamDraft(layer: Float64Array): AdamDraft {
+    return {
+        parameters: new Float64Array(layer.length),
+        firstMoments: new Float64Array(layer.length),
+        secondMoments: new Float64Array(layer.length),
+    };
+}
+
 // ── Network ─────────────────────────────────────────────────────────────────
 
 export class Network {
@@ -902,6 +922,7 @@ export class Network {
     private hasAdamState = false;
     private activeOptimizer: TrainingConfig['optimizer'] | null = null;
     private optimizerStep = 0;
+    private adamDraft?: { weights: AdamDraft[]; biases: AdamDraft[] };
 
     // Forward-pass scratch — preallocated once, reused every call.
     private preActs: Float64Array[] = [];
@@ -1046,6 +1067,7 @@ export class Network {
         end: number,
         objective: CompiledObjective,
         indices?: ArrayLike<number>,
+        confusionCounts?: Uint32Array,
     ): number {
         let dataLossSum = 0;
         const outputLayerIndex = this.preActs.length - 1;
@@ -1060,6 +1082,15 @@ export class Network {
             assertFiniteValue(sampleDataLoss, `dataLoss[${sampleIndex}]`);
             dataLossSum += sampleDataLoss;
             assertFiniteValue(dataLossSum, 'dataLoss sum');
+            if (confusionCounts) {
+                const target = targets[sampleIndex];
+                if (outputs.length === 1) {
+                    const predicted = outputs[0] >= 0.5 ? 1 : 0;
+                    confusionCounts[(target[0] >= 0.5 ? 2 : 0) + predicted]++;
+                } else {
+                    confusionCounts[winningClass(target) * 3 + winningClass(outputs)]++;
+                }
+            }
         }
         const sampleCount = end - start;
         const dataLoss = dataLossSum / sampleCount;
@@ -1067,23 +1098,38 @@ export class Network {
         return dataLoss;
     }
 
-    /** Predictive data loss under the same compiled objective used by V2 training. */
+    /**
+     * Predictive data loss under the V2 training objective. Optional classification
+     * counts are reset and filled row-major (actual × predicted) during that same
+     * pass. Read the counts only after success. No activation buffers escape.
+     */
     evaluateDataLoss(
         inputs: number[][],
         targets: number[][],
         objective: CompiledObjective,
+        confusionCounts?: Uint32Array,
     ): number {
         assertBatchShapes(inputs, targets, this.config.inputSize, this.config.outputSize);
         if (inputs.length === 0) {
             throw new RangeError('V2 evaluation must contain at least one sample');
         }
         assertCompiledObjectiveCompatibility(objective, this.config);
+        if (confusionCounts !== undefined) {
+            const expected = this.config.outputActivation === 'softmax' ? 9 : 4;
+            if (this.config.outputActivation === 'linear'
+                || !(confusionCounts instanceof Uint32Array) || confusionCounts.length !== expected) {
+                throw new RangeError('confusion counts must match a binary or three-class classifier');
+            }
+            confusionCounts.fill(0);
+        }
         return this.evaluateCompiledDataLossSelection(
             inputs,
             targets,
             0,
             inputs.length,
             objective,
+            undefined,
+            confusionCounts,
         );
     }
 
@@ -1092,8 +1138,9 @@ export class Network {
         inputs: number[][],
         targets: number[][],
         objective: CompiledObjective,
+        confusionCounts?: Uint32Array,
     ): ObjectiveBreakdown {
-        const dataLoss = this.evaluateDataLoss(inputs, targets, objective);
+        const dataLoss = this.evaluateDataLoss(inputs, targets, objective, confusionCounts);
         const regularizationPenalty = objective.regularizationPenalty(this.weights);
         return buildObjectiveBreakdown(dataLoss, regularizationPenalty);
     }
@@ -1247,9 +1294,21 @@ export class Network {
                 this.finishTrainingUpdate(true);
                 return;
             }
-            this.scaleAndCaptureRecentGradient(clipScale);
-            this.prepareOptimizer(training.optimizer);
-            this.applyLegacyOptimizerOnly(training, lr);
+            if (training.optimizer === 'adam') {
+                this.stepAdam(
+                    lr,
+                    training.adamBeta1 ?? 0.9,
+                    training.adamBeta2 ?? 0.999,
+                    training.adamEps ?? 1e-8,
+                    clipScale,
+                );
+                this.scaleAndCaptureRecentGradient(clipScale);
+            } else {
+                this.scaleAndCaptureRecentGradient(clipScale);
+                this.prepareOptimizer('sgdMomentum');
+                this.ensureMomentumState();
+                this.stepMomentum(lr, training.momentum ?? 0.9);
+            }
             this.finishTrainingUpdate();
         } catch (error) {
             this.zeroGradientAccumulators();
@@ -1470,38 +1529,18 @@ export class Network {
         this.hasAdamState = true;
     }
 
-    private applyLegacyOptimizerOnly(training: TrainingConfig, learningRate: number): void {
-        switch (training.optimizer) {
-            case 'sgd':
-                this.stepSGD(learningRate);
-                break;
-            case 'sgdMomentum':
-                this.ensureMomentumState();
-                this.stepMomentum(learningRate, training.momentum ?? 0.9);
-                break;
-            case 'adam':
-                this.ensureAdamState();
-                this.stepAdam(
-                    learningRate,
-                    training.adamBeta1 ?? 0.9,
-                    training.adamBeta2 ?? 0.999,
-                    training.adamEps ?? 1e-8,
-                );
-                break;
-        }
-    }
-
     private applyCompiledOptimizerOnly(optimizer: OptimizerSpecV2, learningRate: number): void {
         switch (optimizer.kind) {
             case 'sgd':
+                this.prepareOptimizer('sgd');
                 this.stepSGD(learningRate);
                 break;
             case 'sgd-momentum':
+                this.prepareOptimizer('sgdMomentum');
                 this.ensureMomentumState();
                 this.stepMomentum(learningRate, optimizer.momentum);
                 break;
             case 'adam':
-                this.ensureAdamState();
                 this.stepAdam(
                     learningRate,
                     optimizer.beta1,
@@ -1555,48 +1594,94 @@ export class Network {
         beta1: number,
         beta2: number,
         eps: number,
+        gradientScale = 1,
     ): void {
-        // Bias-corrected step counter starts at 1 on the first call
-        // (matches legacy behaviour: `step + 1` inside the old optimizer).
-        const step = this.optimizerStep + 1;
+        // Stage all parameters, including bias corrections, before changing
+        // optimizer kind, recent gradients, or any saved moment. A late
+        // overflow must leave the previous checkpoint fully usable.
+        const draft = this.adamDraft ??= {
+            weights: this.weights.map(createAdamDraft),
+            biases: this.biases.map(createAdamDraft),
+        };
+        const continuing = this.activeOptimizer === 'adam';
+        const step = (continuing ? this.optimizerStep : 0) + 1;
         const b1c = 1 - Math.pow(beta1, step);
         const b2c = 1 - Math.pow(beta2, step);
         const oneMinusB1 = 1 - beta1;
         const oneMinusB2 = 1 - beta2;
 
+        for (let group = 0; group < 2; group++) {
+            const parameters = group === 0 ? this.biases : this.weights;
+            const gradients = group === 0 ? this.biasGrads : this.weightGrads;
+            const first = group === 0 ? this.mBiases : this.mWeights;
+            const second = group === 0 ? this.vBiases : this.vWeights;
+            const next = group === 0 ? draft.biases : draft.weights;
+            for (let l = 0; l < parameters.length; l++) {
+                const previousM = continuing ? first[l] : undefined;
+                const previousV = continuing ? second[l] : undefined;
+                const layer = next[l];
+                const values = parameters[l];
+                const grads = gradients[l];
+                const nextParameters = layer.parameters;
+                const nextM = layer.firstMoments;
+                const nextV = layer.secondMoments;
+                // Use zeroed scratch moments for the first step after switching
+                // optimizers. Each slot is read before its draft is written.
+                if (!previousM) nextM.fill(0);
+                if (!previousV) nextV.fill(0);
+                const previousFirst = previousM ?? nextM;
+                const previousSecond = previousV ?? nextV;
+                let exceptional = 0;
+                for (let i = 0; i < values.length; i++) {
+                    const g = grads[i] * gradientScale;
+                    const m = beta1 * previousFirst[i] + oneMinusB1 * g;
+                    const v = beta2 * previousSecond[i] + oneMinusB2 * g * g;
+                    const mHat = m / b1c;
+                    const vHat = v / b2c;
+                    const parameter = values[i] - lr * mHat / (Math.sqrt(vHat) + eps);
+                    nextParameters[i] = parameter;
+                    nextM[i] = m;
+                    nextV[i] = v;
+                    // Any nonfinite intermediate poisons the 0-product with
+                    // NaN. No ordinary slot needs a separate diagnostic.
+                    exceptional += (mHat + vHat + parameter) * 0;
+                }
+                if (exceptional !== 0) {
+                    // A sum of individually finite values can overflow; run
+                    // the precise existing checks rather than rejecting it.
+                    for (let i = 0; i < values.length; i++) {
+                        checkedAdamParameter(values[i], nextM[i], nextV[i], b1c, b2c, lr, eps);
+                    }
+                }
+            }
+        }
+
+        this.prepareOptimizer('adam');
+        this.ensureAdamState();
         for (let l = 0; l < this.weights.length; l++) {
-            const w = this.weights[l];
-            const b = this.biases[l];
-            const wg = this.weightGrads[l];
-            const bg = this.biasGrads[l];
-            const mw = this.mWeights[l];
-            const mb = this.mBiases[l];
-            const vw = this.vWeights[l];
-            const vb = this.vBiases[l];
-
-            const bn = b.length;
-            for (let i = 0; i < bn; i++) {
-                const g = bg[i];
-                const m = beta1 * mb[i] + oneMinusB1 * g;
-                mb[i] = m;
-                const v = beta2 * vb[i] + oneMinusB2 * g * g;
-                vb[i] = v;
-                const mHat = m / b1c;
-                const vHat = v / b2c;
-                b[i] -= lr * mHat / (Math.sqrt(vHat) + eps);
-            }
-
-            const wn = w.length;
-            for (let i = 0; i < wn; i++) {
-                const g = wg[i];
-                const m = beta1 * mw[i] + oneMinusB1 * g;
-                mw[i] = m;
-                const v = beta2 * vw[i] + oneMinusB2 * g * g;
-                vw[i] = v;
-                const mHat = m / b1c;
-                const vHat = v / b2c;
-                w[i] -= lr * mHat / (Math.sqrt(vHat) + eps);
-            }
+            // These arrays are private; getters and checkpoints copy them.
+            // Reuse the old live buffers as the next draft instead of copying
+            // every validated parameter and moment back a second time.
+            const w = draft.weights[l];
+            const b = draft.biases[l];
+            const oldWeights = this.weights[l];
+            const oldFirstWeights = this.mWeights[l];
+            const oldSecondWeights = this.vWeights[l];
+            const oldBiases = this.biases[l];
+            const oldFirstBiases = this.mBiases[l];
+            const oldSecondBiases = this.vBiases[l];
+            this.weights[l] = w.parameters;
+            this.mWeights[l] = w.firstMoments;
+            this.vWeights[l] = w.secondMoments;
+            this.biases[l] = b.parameters;
+            this.mBiases[l] = b.firstMoments;
+            this.vBiases[l] = b.secondMoments;
+            w.parameters = oldWeights;
+            w.firstMoments = oldFirstWeights;
+            w.secondMoments = oldSecondWeights;
+            b.parameters = oldBiases;
+            b.firstMoments = oldFirstBiases;
+            b.secondMoments = oldSecondBiases;
         }
     }
 
@@ -1706,9 +1791,8 @@ export class Network {
                 { minInclusive: true },
             );
 
-            this.captureRecentGradient();
-            this.prepareOptimizer(optimizerStateKind(training.optimizer));
             this.applyCompiledOptimizerOnly(training.optimizer, learningRate);
+            this.captureRecentGradient();
             this.finishTrainingUpdate();
             const postUpdateDataLoss = this.evaluateCompiledDataLossSelection(
                 inputs,

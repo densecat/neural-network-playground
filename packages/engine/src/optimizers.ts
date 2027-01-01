@@ -1,6 +1,7 @@
 // ── Optimizers for weight updates ──
 // Each optimizer maintains per-parameter state as needed.
 
+import { NonFiniteNumericalError } from './numericalError.js';
 import type { OptimizerType } from './types.js';
 
 /**
@@ -54,6 +55,29 @@ const sgdMomentum: Optimizer = {
     },
 };
 
+// Bias correction can overflow even when both stored moments are finite.
+// Check before committing state: dividing by sqrt(Infinity) would silently
+// produce a finite, zero update and hide numerical divergence.
+export function checkedAdamParameter(
+    parameter: number,
+    m: number,
+    v: number,
+    correction1: number,
+    correction2: number,
+    lr: number,
+    epsilon: number,
+): number {
+    if (!Number.isFinite(m)) throw new NonFiniteNumericalError('adam.firstMoment', m);
+    if (!Number.isFinite(v)) throw new NonFiniteNumericalError('adam.secondMoment', v);
+    const mHat = m / correction1;
+    const vHat = v / correction2;
+    if (!Number.isFinite(mHat)) throw new NonFiniteNumericalError('adam.correctedFirstMoment', mHat);
+    if (!Number.isFinite(vHat)) throw new NonFiniteNumericalError('adam.correctedSecondMoment', vHat);
+    const next = parameter - lr * mHat / (Math.sqrt(vHat) + epsilon);
+    if (!Number.isFinite(next)) throw new NonFiniteNumericalError('adam.parameter', next);
+    return next;
+}
+
 const adam: Optimizer = {
     type: 'adam',
     stateSize: 2,
@@ -61,11 +85,14 @@ const adam: Optimizer = {
         const beta1 = hyper?.beta1 ?? 0.9;
         const beta2 = hyper?.beta2 ?? 0.999;
         const eps = hyper?.eps ?? 1e-8;
-        state[0] = beta1 * state[0] + (1 - beta1) * g;
-        state[1] = beta2 * state[1] + (1 - beta2) * g * g;
-        const mHat = state[0] / (1 - beta1 ** (step + 1));
-        const vHat = state[1] / (1 - beta2 ** (step + 1));
-        return w - lr * mHat / (Math.sqrt(vHat) + eps);
+        const m = beta1 * state[0] + (1 - beta1) * g;
+        const v = beta2 * state[1] + (1 - beta2) * g * g;
+        const next = checkedAdamParameter(
+            w, m, v, 1 - beta1 ** (step + 1), 1 - beta2 ** (step + 1), lr, eps,
+        );
+        state[0] = m;
+        state[1] = v;
+        return next;
     },
 };
 
