@@ -302,7 +302,8 @@ test('reduced motion disables shell animation and transitions', async ({ page })
     await load(page);
     await page.getByRole('button', { name:'Play training' }).click();
     await expect(transport(page)).toHaveAttribute('data-status','running');
-    const motion = await page.locator('.atelier button, .atelier-tabs').evaluateAll(nodes => nodes.map(node => ({ name:node.getAttribute('aria-label') ?? node.textContent, attached:node.isConnected, animation:getComputedStyle(node).animationName, transition:getComputedStyle(node).transitionDuration })));
+    // Find and read in one step: training can remove an explanation's button between two, and a removed node has no styles.
+    const motion = await page.evaluate(() => [...document.querySelectorAll('.atelier button, .atelier-tabs')].map(node => ({ name:node.getAttribute('aria-label') ?? node.textContent, attached:node.isConnected, animation:getComputedStyle(node).animationName, transition:getComputedStyle(node).transitionDuration })));
     // Listing the offenders names the control when this fails.
     expect(motion.filter(value=>value.animation!=='none' || !value.transition.split(',').every(duration=>Number.parseFloat(duration)===0))).toEqual([]);
     expect(motion.length).toBeGreaterThan(0);
