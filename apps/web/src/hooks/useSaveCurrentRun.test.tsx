@@ -82,8 +82,10 @@ describe('one shared current-run capture controller', () => {
         const baseline = makeSavedRunRecord(PREPARED_PRESETS.at(-1)!.prepared);
         const variationId = '00000000-0000-0000-0000-000000000002';
         const unrelatedId = '00000000-0000-0000-0000-000000000003';
-        vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce(unrelatedId).mockReturnValueOnce(variationId);
-        workerApi.captureRunArtifact.mockImplementation(async ({ id }: { id: string }) => makeSavedRunRecord(prepared, id));
+        // Ids come from the capture mock: the store also draws UUIDs, for write revisions.
+        workerApi.captureRunArtifact
+            .mockImplementationOnce(async () => makeSavedRunRecord(prepared, unrelatedId))
+            .mockImplementationOnce(async () => makeSavedRunRecord(prepared, variationId));
         await act(async () => { expect(await useExperimentMemoryStore.getState().saveRecord(baseline)).toBe(true); });
         const variation: AppliedVariation = { baselineId: baseline.id, generationId: 2, recipeFingerprint: prepared.identities.recipeFingerprint };
         const { result, rerender } = renderHook<ReturnType<typeof useSaveCurrentRun>, { applied: AppliedVariation | null }>(
