@@ -105,3 +105,39 @@ test('a second tab waits while the first writer validates its envelope under the
     expect(new Set(records.map((record: { id: string }) => record.id)).size).toBe(3);
     expect(records).toContainEqual(JSON.parse(seededRaw).records[0]);
 });
+
+// WebKit keeps a per-process localStorage copy that can lag behind the Web Lock.
+test('a second tab with a lagging localStorage view does not overwrite the first save', async ({ context, page }) => {
+    type LaggingWindow = Window & { holdView?: () => void };
+    const second = await context.newPage();
+    await second.addInitScript((keys) => {
+        window.addEventListener('storage', (event) => event.stopImmediatePropagation());
+        const getItem = Storage.prototype.getItem;
+        let held: Map<string, string | null> | null = null;
+        let catchingUp = false;
+        (window as LaggingWindow).holdView = () => {
+            held = new Map(keys.map((key) => [key, getItem.call(localStorage, key)]));
+        };
+        Storage.prototype.getItem = function (name) {
+            if (!held?.has(name)) return getItem.call(this, name);
+            const old = held.get(name)!;
+            if (!catchingUp) {
+                catchingUp = true;
+                setTimeout(() => { held = null; }, 100);
+            }
+            return old;
+        };
+    }, [MEMORY_KEY, `${MEMORY_KEY}-revision`]);
+    const firstHistory = await openHistory(page);
+    const secondHistory = await openHistory(second);
+    await second.evaluate(() => (window as LaggingWindow).holdView?.());
+    await firstHistory.getByRole('button', { name: 'Save current run', exact: true }).click();
+    await expect(firstHistory.getByRole('article')).toHaveCount(1);
+    const first = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).records[0], MEMORY_KEY);
+    await secondHistory.getByRole('button', { name: 'Save current run', exact: true }).click();
+    await expect(secondHistory.getByRole('button', { name: 'Save current run', exact: true })).toBeEnabled();
+    await expect(secondHistory.getByRole('article')).toHaveCount(2);
+    const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).records, MEMORY_KEY);
+    expect(stored).toHaveLength(2);
+    expect(stored).toContainEqual(first);
+});

@@ -10,6 +10,7 @@ import {
     LEGACY_EXPERIMENT_MEMORY_STORAGE_KEY,
     createExperimentMemoryStore,
 } from './experimentMemoryStore.ts';
+import { createIndexedDbRevisionWitness } from './experimentMemoryRevision.ts';
 
 const IDS = Array.from({ length: 22 }, (_, index) => (
     `00000000-0000-0000-0000-${(index + 1).toString(16).padStart(12, '0')}`
@@ -41,6 +42,17 @@ async function makeRecord(
         },
         ...overrides,
     };
+}
+
+const REVISION_KEY = `${EXPERIMENT_MEMORY_STORAGE_KEY}-revision`;
+
+function memoryWitness(initial: string | null = null) {
+    const witness = {
+        value: initial,
+        read: async () => witness.value,
+        write: async (revision: string | null) => { witness.value = revision; return true; },
+    };
+    return witness;
 }
 
 describe('version-2 experiment memory store', () => {
@@ -557,5 +569,106 @@ describe('version-2 experiment memory store', () => {
         expect(await store.getState().deleteLegacyStorage()).toBe(true);
         expect(store.getState().legacyRaw).toBeNull();
         expect(window.localStorage.getItem(LEGACY_EXPERIMENT_MEMORY_STORAGE_KEY)).toBeNull();
+    });
+
+    it('waits for a lagging localStorage view to catch up before writing', async () => {
+        const witness = memoryWitness();
+        const first = createExperimentMemoryStore(witness);
+        const second = createExperimentMemoryStore(witness);
+        await Promise.all([first.getState().hydrate(), second.getState().hydrate()]);
+        const a = await makeRecord(0);
+        const b = await makeRecord(1);
+        expect(await first.getState().saveRecord(a)).toBe(true);
+
+        // The second tab still sees the storage from before the first save.
+        const prototype = Object.getPrototypeOf(window.localStorage) as Storage;
+        const getItem = prototype.getItem;
+        const lagging = vi.spyOn(prototype, 'getItem').mockImplementation(function (this: Storage, key: string) {
+            if (key === EXPERIMENT_MEMORY_STORAGE_KEY || key === REVISION_KEY) return null;
+            return getItem.call(this, key);
+        });
+        const caughtUp = new Promise<void>((resolve) => setTimeout(() => { lagging.mockRestore(); resolve(); }, 30));
+
+        expect(await second.getState().saveRecord(b)).toBe(true);
+        await caughtUp;
+        const stored = JSON.parse(window.localStorage.getItem(EXPERIMENT_MEMORY_STORAGE_KEY)!);
+        expect(stored.records.map((record: { id: string }) => record.id)).toEqual([b.id, a.id]);
+        expect(witness.value).toBe(window.localStorage.getItem(REVISION_KEY));
+    });
+
+    it('accepts the local view after a timeout and heals the witness', async () => {
+        window.localStorage.setItem(REVISION_KEY, 'survivor');
+        const witness = memoryWitness('lost');
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        const store = createExperimentMemoryStore(witness);
+        await vi.advanceTimersByTimeAsync(1900);
+        expect(store.getState().hydrationStatus).toBe('loading');
+        await vi.advanceTimersByTimeAsync(200);
+        expect(store.getState().hydrationStatus).toBe('ready');
+        expect(witness.value).toBe('survivor');
+        vi.useRealTimers();
+        expect(await store.getState().saveRecord(await makeRecord())).toBe(true);
+    });
+
+    it('saves when the witness database cannot be opened', async () => {
+        const open = vi.fn(() => { throw new Error('IndexedDB is disabled'); });
+        vi.stubGlobal('indexedDB', { open });
+        const store = createExperimentMemoryStore(createIndexedDbRevisionWitness());
+        expect(await store.getState().saveRecord(await makeRecord())).toBe(true);
+        expect(open).toHaveBeenCalledOnce();
+        vi.unstubAllGlobals();
+    });
+
+    it('leaves the companion revision alone when the witness is off', async () => {
+        window.localStorage.setItem(REVISION_KEY, 'earlier');
+        vi.stubGlobal('indexedDB', undefined);
+        const store = createExperimentMemoryStore(createIndexedDbRevisionWitness());
+        expect(await store.getState().saveRecord(await makeRecord())).toBe(true);
+        expect(JSON.parse(window.localStorage.getItem(EXPERIMENT_MEMORY_STORAGE_KEY)!).records).toHaveLength(1);
+        expect(window.localStorage.getItem(REVISION_KEY)).toBe('earlier');
+        vi.unstubAllGlobals();
+    });
+
+    it('restores the witness when the data write fails', async () => {
+        const witness = memoryWitness();
+        const store = createExperimentMemoryStore(witness);
+        expect(await store.getState().saveRecord(await makeRecord(0))).toBe(true);
+        const revision = witness.value;
+        const setItem = vi.spyOn(Object.getPrototypeOf(window.localStorage) as Storage, 'setItem')
+            .mockImplementation(() => { throw new DOMException('Quota', 'QuotaExceededError'); });
+        expect(await store.getState().saveRecord(await makeRecord(1))).toBe(false);
+        setItem.mockRestore();
+        expect(witness.value).toBe(revision);
+        expect(window.localStorage.getItem(REVISION_KEY)).toBe(revision);
+        expect(store.getState().persistenceError?.message).toMatch(/quota/i);
+    });
+
+    it('counts a save as successful when only the revision cannot be stored', async () => {
+        const witness = memoryWitness();
+        const store = createExperimentMemoryStore(witness);
+        expect(await store.getState().saveRecord(await makeRecord(0))).toBe(true);
+        const revision = witness.value;
+        const prototype = Object.getPrototypeOf(window.localStorage) as Storage;
+        const original = prototype.setItem;
+        const setItem = vi.spyOn(prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+            if (key === REVISION_KEY) throw new DOMException('Quota', 'QuotaExceededError');
+            original.call(this, key, value);
+        });
+        expect(await store.getState().saveRecord(await makeRecord(1))).toBe(true);
+        setItem.mockRestore();
+        expect(witness.value).toBe(revision);
+        expect(store.getState().records).toHaveLength(2);
+        expect(store.getState().pendingSave).toBeNull();
+        expect(store.getState().persistenceError).toBeNull();
+    });
+
+    it('bumps the revision when deleting an incompatible envelope', async () => {
+        window.localStorage.setItem(EXPERIMENT_MEMORY_STORAGE_KEY, '{"schemaVersion":3}');
+        const witness = memoryWitness();
+        const store = createExperimentMemoryStore(witness);
+        await store.getState().hydrate();
+        expect(await store.getState().deleteIncompatibleEnvelope()).toBe(true);
+        expect(witness.value).toMatch(/^[0-9a-f-]{36}$/);
+        expect(window.localStorage.getItem(REVISION_KEY)).toBe(witness.value);
     });
 });

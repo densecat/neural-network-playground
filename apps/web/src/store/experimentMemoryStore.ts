@@ -13,9 +13,12 @@ import type {
     ExperimentRunRecordV2,
     RejectedExperimentRunRecordV2,
 } from '@nn-playground/shared';
+import { indexedDbRevisionWitness } from './experimentMemoryRevision.ts';
+import type { RevisionWitness } from './experimentMemoryRevision.ts';
 
 export const EXPERIMENT_MEMORY_STORAGE_KEY = 'nn-playground-experiment-memory-v2';
 export const LEGACY_EXPERIMENT_MEMORY_STORAGE_KEY = 'nn-playground-experiment-memory';
+const REVISION_STORAGE_KEY = `${EXPERIMENT_MEMORY_STORAGE_KEY}-revision`;
 
 export interface ExperimentMemoryStore {
     hydrationStatus: 'loading' | 'ready';
@@ -71,7 +74,7 @@ function incompatibleEnvelopeWriteIssue(): ExperimentMemoryIssue {
     });
 }
 
-export function createExperimentMemoryStore() {
+export function createExperimentMemoryStore(witness: RevisionWitness = indexedDbRevisionWitness) {
     let queue: Promise<void> = Promise.resolve();
 
     function enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -143,6 +146,64 @@ export function createExperimentMemoryStore() {
             return true;
         };
 
+        // WebKit can grant the lock before this tab's localStorage has the last
+        // write. Wait, yielding to the event loop, until the witnessed revision shows.
+        const readCurrent = async (): Promise<boolean> => {
+            const expected = await witness.read();
+            if (expected !== null) {
+                try {
+                    const deadline = Date.now() + 2000;
+                    let seen = window.localStorage.getItem(REVISION_STORAGE_KEY);
+                    while (seen !== expected && Date.now() < deadline) {
+                        // Hidden tabs throttle timers; a storage event ends the wait sooner.
+                        await new Promise<void>((resolve) => {
+                            const done = () => {
+                                clearTimeout(timer);
+                                window.removeEventListener('storage', done);
+                                resolve();
+                            };
+                            const timer = setTimeout(done, 5);
+                            window.addEventListener('storage', done);
+                        });
+                        seen = window.localStorage.getItem(REVISION_STORAGE_KEY);
+                    }
+                    // Storage was cleared or a write was lost: do not wait again.
+                    if (seen !== expected) await witness.write(seen);
+                } catch {
+                    // readStorage reports inaccessible storage.
+                }
+            }
+            return readStorage();
+        };
+
+        // Every saved-run write or removal. The witness goes first, so a tab closed
+        // mid-save cannot leave an unwitnessed write. False: the bytes had changed.
+        const commit = async (expected: string | null, next: string | null): Promise<boolean> => {
+            const previous = window.localStorage.getItem(REVISION_STORAGE_KEY);
+            const revision = crypto.randomUUID();
+            const witnessed = await witness.write(revision);
+            try {
+                if (window.localStorage.getItem(EXPERIMENT_MEMORY_STORAGE_KEY) !== expected) {
+                    await witness.write(previous);
+                    return false;
+                }
+                if (next === null) window.localStorage.removeItem(EXPERIMENT_MEMORY_STORAGE_KEY);
+                else window.localStorage.setItem(EXPERIMENT_MEMORY_STORAGE_KEY, next);
+            } catch (error) {
+                await witness.write(previous);
+                throw error;
+            }
+            // Unwitnessed: a new companion value would never match, and would stall other tabs.
+            if (!witnessed) return true;
+            // Data first: writes arrive in order, so a visible revision implies its data.
+            try {
+                window.localStorage.setItem(REVISION_STORAGE_KEY, revision);
+            } catch {
+                await witness.write(previous);
+            }
+            return true;
+        };
+
         // All tabs use the same origin-scoped lock. Re-read after acquiring it:
         // storage events refresh views, but cannot coordinate read/modify/write.
         const mutate = async (
@@ -154,7 +215,7 @@ export function createExperimentMemoryStore() {
                     throw new Error('Safe saving requires Web Locks support. Open this app over HTTPS or localhost in a current browser.');
                 }
                 return await navigator.locks.request(EXPERIMENT_MEMORY_STORAGE_KEY, async () => {
-                    if (!await readStorage()) {
+                    if (!await readCurrent()) {
                         set({ pendingSave: pendingSaveOnFailure });
                         return false;
                     }
@@ -237,10 +298,9 @@ export function createExperimentMemoryStore() {
 
             try {
                 // Detect an older/uncoordinated client changing bytes while validation awaited.
-                if (window.localStorage.getItem(EXPERIMENT_MEMORY_STORAGE_KEY) !== (persisted?.raw ?? null)) {
+                if (!await commit(persisted?.raw ?? null, raw)) {
                     throw new Error('Saved-run storage changed during saving. Retry with the latest saved runs.');
                 }
-                window.localStorage.setItem(EXPERIMENT_MEMORY_STORAGE_KEY, raw);
                 persisted = { raw, parsed: verified };
             } catch (error) {
                 set({ persistenceError: storageIssue(error), pendingSave: pendingSaveOnFailure });
@@ -271,7 +331,7 @@ export function createExperimentMemoryStore() {
 
             hydrate: () => enqueue(async () => {
                 try {
-                    if (navigator.locks) await navigator.locks.request(EXPERIMENT_MEMORY_STORAGE_KEY, readStorage);
+                    if (navigator.locks) await navigator.locks.request(EXPERIMENT_MEMORY_STORAGE_KEY, readCurrent);
                     else await readStorage();
                 } catch (error) {
                     set({ hydrationStatus: 'ready', persistenceError: storageIssue(error) });
@@ -399,8 +459,7 @@ export function createExperimentMemoryStore() {
                     const state = get();
                     if (state.incompatibleEnvelope === null) return false;
                     try {
-                        const current = window.localStorage.getItem(EXPERIMENT_MEMORY_STORAGE_KEY);
-                        if (current !== target) {
+                        if (!await commit(target ?? null, null)) {
                             set({
                                 persistenceError: Object.freeze({
                                     code: 'invalid-field',
@@ -410,7 +469,6 @@ export function createExperimentMemoryStore() {
                             });
                             return false;
                         }
-                        window.localStorage.removeItem(EXPERIMENT_MEMORY_STORAGE_KEY);
                     } catch (error) {
                         set({ persistenceError: storageIssue(error) });
                         return false;
