@@ -260,6 +260,34 @@ export function compactEvenly<T>(values: readonly T[], limit: number): readonly 
 }
 
 /**
+ * Save actual observations only. Nearby saves otherwise shift every rounded
+ * sample index and can lose all shared trained steps in a rolling history.
+ * Keep the latest eight intact and sample the earlier span deterministically.
+ */
+export function compactSavedEvaluations<T>(values: readonly T[]): readonly T[] {
+    if (values.length <= EXPERIMENT_MEMORY_MAX_EVALUATIONS) return Object.freeze([...values]);
+    const recent = 8;
+    return Object.freeze([
+        ...compactEvenly(values.slice(0, -recent), EXPERIMENT_MEMORY_MAX_EVALUATIONS - recent),
+        ...values.slice(-recent),
+    ]);
+}
+
+// Only this module's detached, deeply frozen validation results are trusted.
+// Identical IDs and even frozen caller-owned lookalikes must still be validated.
+// Cache serialized fragments lazily: worker captures need not stringify again.
+const verifiedRecords = new WeakMap<ExperimentRunRecordV2, string | null>();
+
+function verifiedJson(record: ExperimentRunRecordV2): string {
+    const bytes = verifiedRecords.get(record);
+    if (bytes === undefined) throw new TypeError('Unvalidated saved run.');
+    if (bytes !== null) return bytes;
+    const json = JSON.stringify(record);
+    verifiedRecords.set(record, json);
+    return json;
+}
+
+/**
  * Validate one worker-authored run record. The defensive snapshot and every
  * synchronous structural check happen before identity hashing yields control.
  */
@@ -545,10 +573,9 @@ export async function validateExperimentRunRecordV2(
             evaluationHistory: Object.freeze([...evaluationHistory]),
         },
     };
-    return {
-        ok: true,
-        value: createStableJsonSnapshot(validated),
-    };
+    const valueSnapshot = createStableJsonSnapshot(validated);
+    verifiedRecords.set(valueSnapshot, null);
+    return { ok: true, value: valueSnapshot };
 }
 
 function envelopeFailure(rawJson: string, issueValue: ExperimentMemoryIssue): ExperimentMemoryReadResultV2 {
@@ -604,12 +631,11 @@ export async function parseExperimentMemoryEnvelopeV2(
     const ids = new Set<string>();
     for (let index = 0; index < envelope['records'].length; index++) {
         const candidate = envelope['records'][index];
-        const candidateJson = serializedJson(candidate) ?? 'null';
         const result = await validateExperimentRunRecordV2(candidate);
         if (!result.ok) {
             rejectedRecords.push(Object.freeze({
                 sourceIndex: index,
-                rawJson: candidateJson,
+                rawJson: serializedJson(candidate) ?? 'null',
                 issues: result.issues,
             }));
             continue;
@@ -617,7 +643,7 @@ export async function parseExperimentMemoryEnvelopeV2(
         if (ids.has(result.value.id)) {
             rejectedRecords.push(Object.freeze({
                 sourceIndex: index,
-                rawJson: candidateJson,
+                rawJson: serializedJson(candidate) ?? 'null',
                 issues: Object.freeze([invalid(
                     `records[${index}].id`,
                     `Duplicate run id ${result.value.id} is not allowed.`,
@@ -628,7 +654,7 @@ export async function parseExperimentMemoryEnvelopeV2(
         if (records.length >= EXPERIMENT_MEMORY_MAX_RECORDS) {
             rejectedRecords.push(Object.freeze({
                 sourceIndex: index,
-                rawJson: candidateJson,
+                rawJson: serializedJson(candidate) ?? 'null',
                 issues: Object.freeze([issue(
                     'resource-limit',
                     `records[${index}]`,
@@ -654,10 +680,22 @@ export async function serializeExperimentMemoryEnvelopeV2(
     records: readonly ExperimentRunRecordV2[],
     preservedRejectedRawJson: readonly string[] = [],
 ): Promise<ExperimentMemoryResult<string>> {
+    const prepared = await prepareExperimentMemoryWriteV2(records, preservedRejectedRawJson);
+    return prepared.ok ? { ok: true, value: prepared.value.json } : prepared;
+}
+
+/** Return the exact validated objects used to write this envelope, not caller data. */
+export async function prepareExperimentMemoryWriteV2(
+    records: readonly ExperimentRunRecordV2[],
+    preservedRejectedRawJson: readonly string[] = [],
+): Promise<ExperimentMemoryResult<{ json: string; records: readonly ExperimentRunRecordV2[] }>> {
     let recordSnapshots: readonly ExperimentRunRecordV2[];
     let rawSnapshots: readonly string[];
     try {
-        recordSnapshots = createStableJsonSnapshot([...records]);
+        // Snapshot all untrusted inputs before yielding to an asynchronous hash.
+        recordSnapshots = [...records].map((record) => (
+            verifiedRecords.has(record) ? record : createStableJsonSnapshot(record)
+        ));
         rawSnapshots = createStableJsonSnapshot([...preservedRejectedRawJson]);
     } catch (error) {
         return { ok: false, issues: [invalid('$', error instanceof Error ? error.message : 'Storage snapshot failed.')] };
@@ -679,7 +717,10 @@ export async function serializeExperimentMemoryEnvelopeV2(
     const issues: ExperimentMemoryIssue[] = [];
     const ids = new Set<string>();
     for (let index = 0; index < recordSnapshots.length; index++) {
-        const result = await validateExperimentRunRecordV2(recordSnapshots[index]);
+        const record = recordSnapshots[index];
+        const result = verifiedRecords.has(record)
+            ? { ok: true as const, value: record }
+            : await validateExperimentRunRecordV2(record);
         if (!result.ok) {
             issues.push(...result.issues.map((entry) => issue(
                 entry.code,
@@ -697,10 +738,10 @@ export async function serializeExperimentMemoryEnvelopeV2(
     }
     if (issues.length > 0) return { ok: false, issues: Object.freeze(issues) };
 
-    const rejectedValues: unknown[] = [];
+    const rejectedValues: string[] = [];
     for (let index = 0; index < rawSnapshots.length; index++) {
         try {
-            rejectedValues.push(JSON.parse(rawSnapshots[index]) as unknown);
+            rejectedValues.push(JSON.stringify(JSON.parse(rawSnapshots[index])));
         } catch {
             return {
                 ok: false,
@@ -712,12 +753,8 @@ export async function serializeExperimentMemoryEnvelopeV2(
         }
     }
 
-    const envelope = {
-        kind: EXPERIMENT_MEMORY_ENVELOPE_KIND,
-        schemaVersion: EXPERIMENT_MEMORY_SCHEMA_VERSION,
-        records: [...validated, ...rejectedValues],
-    };
-    const json = JSON.stringify(envelope);
+    const members = [...validated.map(verifiedJson), ...rejectedValues];
+    const json = `{"kind":"${EXPERIMENT_MEMORY_ENVELOPE_KIND}","schemaVersion":${EXPERIMENT_MEMORY_SCHEMA_VERSION},"records":[${members.join(',')}]}`;
     if (utf8Bytes(json) > EXPERIMENT_MEMORY_MAX_ENVELOPE_BYTES) {
         return {
             ok: false,
@@ -728,5 +765,5 @@ export async function serializeExperimentMemoryEnvelopeV2(
             )],
         };
     }
-    return { ok: true, value: json };
+    return { ok: true, value: { json, records: Object.freeze(validated) } };
 }

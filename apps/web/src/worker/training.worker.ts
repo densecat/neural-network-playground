@@ -47,7 +47,7 @@ import {
     validateSessionCheckpoint,
     validateExperimentRunRecordV2,
     compactEvenly,
-    EXPERIMENT_MEMORY_MAX_EVALUATIONS,
+    compactSavedEvaluations,
     EXPERIMENT_MEMORY_MAX_TRENDS,
     WORKER_PROTOCOL_VERSION,
 } from '@nn-playground/shared';
@@ -2735,10 +2735,7 @@ async function captureRunArtifactNow(
                     capturedHistory.trendHistory,
                     EXPERIMENT_MEMORY_MAX_TRENDS,
                 ),
-                evaluationHistory: compactEvenly(
-                    capturedHistory.evaluationHistory,
-                    EXPERIMENT_MEMORY_MAX_EVALUATIONS,
-                ),
+                evaluationHistory: compactSavedEvaluations(capturedHistory.evaluationHistory),
             },
         };
         const validated = await validateExperimentRunRecordV2(candidate);
