@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
 import { getDatasetContract } from '@nn-playground/engine';
 import { usePlaygroundStore } from '../../store/usePlaygroundStore.ts';
 import { useTrainingStore } from '../../store/useTrainingStore.ts';
@@ -6,10 +6,15 @@ import { useThemeStore, readPlotPalette } from '../../store/theme.ts';
 import { NetworkGraph } from '../visualization/NetworkGraph.tsx';
 import { NetworkSelectionDeck } from '../visualization/NetworkSelectionDeck.tsx';
 import type { StepLayerWidth } from '../visualization/LayerSizeControls.tsx';
+import { stepHiddenLayerWidth } from '../../store/recipeEdits.ts';
+import type { EditNetwork } from '../../store/editHistory.ts';
+import { lazyView, OptionalView } from '../common/lazyView.tsx';
 import type { NetworkSelectionController } from '../visualization/useNetworkSelectionController.ts';
 import { CLASS_COLORS, CLASS_NAMES, fieldColor, hexRgb } from '../visualization/plotColors.ts';
 import { usePlotExtent } from '../visualization/plotView.ts';
 import { DatasetPlotStatus, selectDatasetPlotStatus } from './Prediction.tsx';
+
+const ChangePanel = lazyView(() => import('./ChangePanel.tsx').then((module) => module.ChangePanel));
 
 const DataPlot = memo(function DataPlot() {
     const status = useTrainingStore(selectDatasetPlotStatus);
@@ -43,20 +48,28 @@ export interface PlayProps {
     layout: 'compact' | 'stacked' | 'wide';
     prediction: ReactNode;
     graph: NetworkSelectionController;
-    onStepWidth: StepLayerWidth;
+    onEdit: EditNetwork;
+    /** Whether the Change panel is open; the shell owns the button that opens it. */
+    changing: boolean;
+    onChanging(open: boolean): void;
 }
 
-export function Play({ layout, prediction, graph, onStepWidth }: PlayProps) {
+export function Play({ layout, prediction, graph, onEdit, changing, onChanging }: PlayProps) {
+    const onStepWidth = useCallback<StepLayerWidth>((layerIndex, change) => {
+        onEdit((recipe) => stepHiddenLayerWidth(recipe, layerIndex, change));
+    }, [onEdit]);
     const selected = graph.model.kind === 'selected';
     const detail = useRef<HTMLElement>(null);
     // Below the pictures, the details would otherwise open out of sight.
     useEffect(() => { if (selected && layout !== 'wide') detail.current?.scrollIntoView?.({ block: 'nearest' }); }, [selected, layout]);
     const network = <section key="network" className="atelier-network-model" aria-label="Network"><NetworkGraph selectionController={graph} onStepWidth={onStepWidth} /></section>;
     const belief = <section key="belief" className="atelier-network-prediction"><div className="play-title"><h2>What it believes</h2>{layout !== 'wide' && <Legend />}</div>{prediction}</section>;
+    // On wide screens the panel takes this column, on phones the place of the belief picture.
     const side = selected
-        ? <section key="side" ref={detail} className="atelier-neuron-detail"><NetworkSelectionDeck model={graph.model} onClear={graph.commands.clearSelection} /></section>
-        : layout === 'wide' && <section key="side" className="atelier-network-data"><h2>The dots</h2><DataPlot /><Legend /></section>;
-    return <div className="atelier-network" data-layout={layout}>
-        {layout === 'wide' ? [side, network, belief] : layout === 'stacked' ? [network, belief, side] : [belief, network, side]}
+        ? !(changing && layout === 'wide') && <section key="side" ref={detail} className="atelier-neuron-detail"><NetworkSelectionDeck model={graph.model} onClear={graph.commands.clearSelection} /></section>
+        : layout === 'wide' && !changing && <section key="side" className="atelier-network-data"><h2>The dots</h2><DataPlot /><Legend /></section>;
+    const panel = changing && <div key="change" className="atelier-change"><OptionalView title="Change unavailable"><ChangePanel onEdit={onEdit} onClose={() => onChanging(false)} /></OptionalView></div>;
+    return <div className="atelier-network" data-layout={layout} data-changing={changing || undefined}>
+        {layout === 'wide' ? [panel, side, network, belief] : layout === 'stacked' ? [panel, network, belief, side] : [panel, !changing && belief, network, side]}
     </div>;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TRAINING_SHORTCUTS, resolveTrainingShortcut } from './trainingShortcuts.ts';
+import { TRAINING_SHORTCUTS, resolveHistoryShortcut, resolveTrainingShortcut } from './trainingShortcuts.ts';
 
 function keyboardEvent(code: string, options: KeyboardEventInit = {}) {
     return new KeyboardEvent('keydown', { code, bubbles: true, ...options });
@@ -57,5 +57,33 @@ describe('TRAINING_SHORTCUTS', () => {
             { code: 'ArrowRight', label: '→', description: 'Step training once', action: 'step' },
             { code: 'KeyR', label: 'R', description: 'Reset training', action: 'reset' },
         ]);
+    });
+});
+
+describe('resolveHistoryShortcut', () => {
+    const press = (key: string, options: KeyboardEventInit = { ctrlKey: true }, target: Element = document.body) => {
+        let action: ReturnType<typeof resolveHistoryShortcut> = null;
+        target.addEventListener('keydown', (event) => { action = resolveHistoryShortcut(event as KeyboardEvent); }, { once: true });
+        target.dispatchEvent(keyboardEvent('', { key, ...options }));
+        return action;
+    };
+    const input = (type: string) => Object.assign(document.createElement('input'), { type });
+
+    it('maps the undo and redo keys', () => {
+        expect(press('z')).toBe('undo');
+        expect(press('z', { metaKey: true })).toBe('undo');
+        expect(press('Z', { metaKey: true, shiftKey: true })).toBe('redo');
+        expect(press('y')).toBe('redo');
+        expect(press('y', { metaKey: true })).toBeNull();
+        expect(press('z', {})).toBeNull();
+    });
+
+    it('leaves text entry alone but works from other controls', () => {
+        for (const target of [input('text'), input('number'), document.createElement('textarea'), document.createElement('select')]) {
+            expect(press('z', undefined, target)).toBeNull();
+        }
+        for (const target of [input('range'), input('checkbox'), document.createElement('button')]) {
+            expect(press('z', undefined, target)).toBe('undo');
+        }
     });
 });

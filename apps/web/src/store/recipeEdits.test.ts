@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    MAX_HIDDEN_LAYERS,
     PREPARED_PRESETS,
     prepareExperimentDocument,
     type PreparedExperimentDocumentV2,
@@ -14,6 +15,7 @@ import {
     setHiddenActivation,
     setHiddenLayers,
     setHiddenLayerWidth,
+    stepHiddenLayerCount,
     stepHiddenLayerWidth,
     setInitialization,
     setLearningRate,
@@ -470,5 +472,26 @@ describe('recipe edits', () => {
         expect(after.identities.datasetKey).toBe(before.identities.datasetKey);
         expect(after.identities.objectiveKey).toBe(before.identities.objectiveKey);
         expect(after.identities.recipeFingerprint).not.toBe(before.identities.recipeFingerprint);
+    });
+});
+
+describe('stepHiddenLayerCount', () => {
+    const base = BINARY_RECIPE;
+    const withLayers = (hiddenLayers: number[]) => ({ ...base, model: { ...base.model, hiddenLayers } });
+    const step = (hiddenLayers: number[], change: 1 | -1) => {
+        const result = stepHiddenLayerCount(withLayers(hiddenLayers), change);
+        return result.ok ? result.recipe.model.hiddenLayers : null;
+    };
+
+    it('adds a layer of 4 at the end or removes the last one', () => {
+        expect(step([8, 2], 1)).toEqual([8, 2, 4]);
+        expect(step([8, 2], -1)).toEqual([8]);
+        expect(step([], 1)).toEqual([4]);
+    });
+
+    it('leaves the recipe unchanged at both limits', () => {
+        const full = Array<number>(MAX_HIDDEN_LAYERS).fill(3);
+        expect(stepHiddenLayerCount(withLayers(full), 1)).toEqual({ ok: true, recipe: withLayers(full) });
+        expect(stepHiddenLayerCount(withLayers([]), -1)).toEqual({ ok: true, recipe: withLayers([]) });
     });
 });

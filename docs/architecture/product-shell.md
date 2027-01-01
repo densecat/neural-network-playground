@@ -60,11 +60,15 @@ failures retain edits; submitted failures retain the synchronization retry path.
 An import whose dialog unmounts still releases its own failed preparation
 transaction, without clearing a newer operation.
 
-The + and − above a layer on Play edit the active recipe directly, through
+The + and − above a layer and the Change panel on Play edit the active recipe directly, through
 `commitRecipeEdit` with source `network`. Each press builds on the newest
 candidate, so the last of a quick series wins. A direct edit starts a fresh model
 and, unlike Apply, resumes training if it was running. With unapplied Setup
 changes it opens the same Apply / Discard / Stay dialog first.
+
+`store/editHistory.ts` keeps the recipe before and after each direct edit (at most
+50) for undo and redo. Any other change of recipe, such as Apply, a lesson, a link
+or a rolled-back edit, ends the history, so undo never lands in another experiment.
 
 Leaving dirty Setup opens Apply / Discard / Stay and page unload is guarded.
 Dataset, activation, layer, and preset shortcuts stage changes in this same

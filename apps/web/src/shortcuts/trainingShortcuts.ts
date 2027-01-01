@@ -50,3 +50,20 @@ export function resolveTrainingShortcut(event: KeyboardEvent): TrainingShortcutA
     if (isEditableShortcutTarget(event.target)) return null;
     return TRAINING_SHORTCUTS.find(({ code }) => code === event.code)?.action ?? null;
 }
+
+export const HISTORY_SHORTCUTS = [
+    { label: 'Ctrl/⌘ Z', description: 'Undo a network change' },
+    { label: 'Ctrl/⌘ Shift Z', description: 'Redo (also Ctrl Y)' },
+] as const;
+
+// Unlike the training keys, these still work from buttons, sliders and checkboxes.
+const TEXT_ENTRY = 'textarea, select, [contenteditable]:not([contenteditable="false"]), '
+    + 'input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"])';
+
+export function resolveHistoryShortcut(event: KeyboardEvent): 'undo' | 'redo' | null {
+    if (event.repeat || event.altKey || !(event.ctrlKey || event.metaKey)) return null;
+    if (event.target instanceof Element && event.target.closest(TEXT_ENTRY)) return null;
+    const key = event.key.toLowerCase();
+    if (key === 'z') return event.shiftKey ? 'redo' : 'undo';
+    return key === 'y' && event.ctrlKey && !event.shiftKey ? 'redo' : null;
+}

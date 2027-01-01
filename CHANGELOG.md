@@ -7,6 +7,8 @@ Hands on the network.
 ### New
 
 - **+ and − above each layer** add or remove a neuron on the network itself, by mouse, touch or keyboard. No form and no Apply. The network starts over, and keeps training if it was training.
+- **Change** opens the dots, their messiness, the inputs and the number of layers beside the network. Each dot shape and input shows a small picture, and every choice works at once.
+- **Undo and redo** for these changes, as buttons and with Ctrl/⌘ Z. They bring back the exact earlier experiment.
 
 ## 2.1.0
 

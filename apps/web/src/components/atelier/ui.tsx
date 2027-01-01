@@ -1,9 +1,9 @@
 import { useId, useLayoutEffect, useRef, type ReactNode, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalFocusContainment } from '../../hooks/useModalFocusContainment.ts';
-import { X, Play, Pause, StepForward, RotateCcw, Ellipsis, type LucideIcon } from 'lucide-react';
+import { X, Play, Pause, StepForward, RotateCcw, Ellipsis, Undo2, Redo2, type LucideIcon } from 'lucide-react';
 
-const icons = { close: X, play: Play, pause: Pause, step: StepForward, reset: RotateCcw, more: Ellipsis } satisfies Record<string, LucideIcon>;
+const icons = { close: X, play: Play, pause: Pause, step: StepForward, reset: RotateCcw, more: Ellipsis, undo: Undo2, redo: Redo2 } satisfies Record<string, LucideIcon>;
 export function Icon({ name, size = 18 }: { name: keyof typeof icons; size?: number }) { const Component = icons[name]; return <Component size={size} strokeWidth={1.6} aria-hidden="true" focusable="false" />; }
 
 type TabItem<T extends string> = { id: T; label: string };

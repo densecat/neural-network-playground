@@ -14,7 +14,7 @@ import {
     type ScalarActivationType,
     type WeightInitType,
 } from '@nn-playground/engine';
-import { MAX_NEURONS_PER_LAYER, type StandardExperimentRecipeV2 } from '@nn-playground/shared';
+import { MAX_HIDDEN_LAYERS, MAX_NEURONS_PER_LAYER, type StandardExperimentRecipeV2 } from '@nn-playground/shared';
 
 type DeepReadonlyValue<T> = T extends (...args: never[]) => unknown
     ? T
@@ -310,6 +310,16 @@ export function stepHiddenLayerWidth(
         layerIndex,
         Math.min(MAX_NEURONS_PER_LAYER, Math.max(1, width + change)),
     );
+}
+
+/** Adds a layer of 4 before the output, or removes the last one; unchanged at the limit. */
+export function stepHiddenLayerCount(
+    recipe: ReadonlyExperimentRecipeV2,
+    change: 1 | -1,
+): RecipeEditResult {
+    const layers = recipe.model.hiddenLayers;
+    if (change < 0) return setHiddenLayers(recipe, layers.slice(0, -1));
+    return setHiddenLayers(recipe, layers.length < MAX_HIDDEN_LAYERS ? [...layers, 4] : layers);
 }
 
 export function setHiddenActivation(
