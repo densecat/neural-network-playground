@@ -418,6 +418,54 @@ describe('Network V2 objective-gradient updates', () => {
         expect(resume(network)).toEqual(expected);
     });
 
+    it('keeps every buffer intact when only the last Adam weight overflows', () => {
+        const training: TrainingConfig = {
+            learningRate: 0.1, batchSize: 1, lossType: 'mse', optimizer: 'adam',
+            momentum: 0, regularization: 'none', regularizationRate: 0, gradientClip: null,
+        };
+        const network = makeNetwork({ hiddenLayers: [1] });
+        // Two warm-up steps put used data in both the live and the draft buffers.
+        network.trainBatch([[0]], [[1]], training);
+        network.trainBatch([[0]], [[-1]], training);
+        network.setWeight(0, 0, 0, 1e160);
+        network.setWeight(1, 0, 0, 0);
+        const checkpoint = network.createCheckpoint();
+        const recent = network.getRecentGradientSnapshot();
+        const control = makeNetwork({ hiddenLayers: [1] });
+        control.restoreCheckpoint(checkpoint);
+
+        expect(() => network.trainBatch([[1]], [[1]], training))
+            .toThrow('adam.secondMoment');
+        expect(network.createCheckpoint()).toEqual(checkpoint);
+        expect(network.getRecentGradientSnapshot()).toEqual(recent);
+
+        network.trainBatch([[1e-160]], [[1]], training);
+        control.trainBatch([[1e-160]], [[1]], training);
+        expect(network.createCheckpoint()).toEqual(control.createCheckpoint());
+        expect(network.getRecentGradientSnapshot().weightGradients)
+            .toEqual(control.getRecentGradientSnapshot().weightGradients);
+    });
+
+    it('starts from zero moments when a restored Adam checkpoint holds none', () => {
+        const training: TrainingConfig = {
+            learningRate: 0.1, batchSize: 1, lossType: 'mse', optimizer: 'adam',
+            momentum: 0, regularization: 'none', regularizationRate: 0, gradientClip: null,
+        };
+        const bare = { ...makeNetwork().createCheckpoint(), activeOptimizer: 'adam' as const, optimizerStep: 3 };
+        const zeros = () => [new Float64Array(1)];
+        const network = makeNetwork();
+        const control = makeNetwork();
+        network.restoreCheckpoint(bare);
+        control.restoreCheckpoint({
+            ...bare, hasMomentumState: true, hasAdamState: true,
+            mWeights: zeros(), mBiases: zeros(), vWeights: zeros(), vBiases: zeros(),
+        });
+
+        network.trainBatch([[1]], [[1]], training);
+        control.trainBatch([[1]], [[1]], training);
+        expect(network.createCheckpoint()).toEqual(control.createCheckpoint());
+    });
+
     it('does not reject finite Adam values when their diagnostic sum overflows', () => {
         const network = makeNetwork();
         network.setWeight(0, 0, 0, 1e308);

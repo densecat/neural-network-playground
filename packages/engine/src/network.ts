@@ -876,18 +876,61 @@ function toLossLandscapeParameter(parameter: LossLandscapeInternalParameter): Lo
     };
 }
 
+/** Where an Adam step is staged: one buffer per live parameter and moment buffer. */
 type AdamDraft = {
-    parameters: Float64Array;
-    firstMoments: Float64Array;
-    secondMoments: Float64Array;
+    weights: Float64Array[];
+    biases: Float64Array[];
+    mWeights: Float64Array[];
+    mBiases: Float64Array[];
+    vWeights: Float64Array[];
+    vBiases: Float64Array[];
 };
 
-function createAdamDraft(layer: Float64Array): AdamDraft {
-    return {
-        parameters: new Float64Array(layer.length),
-        firstMoments: new Float64Array(layer.length),
-        secondMoments: new Float64Array(layer.length),
-    };
+function zeroedLike(buffers: Float64Array[]): Float64Array[] {
+    return buffers.map((buffer) => new Float64Array(buffer.length));
+}
+
+/**
+ * One buffer of Adam, written to the draft. `gradients` is scaled in place, which
+ * is safe because accumulators are scratch: they are discarded if the step fails.
+ * With zeroed moments, `previousM`/`previousV` may alias the draft moments.
+ * Returns false if any value may be non-finite.
+ */
+function stageAdamBuffer(
+    values: Float64Array,
+    gradients: Float64Array,
+    previousM: Float64Array,
+    previousV: Float64Array,
+    nextParameters: Float64Array,
+    nextM: Float64Array,
+    nextV: Float64Array,
+    gradientScale: number,
+    beta1: number,
+    beta2: number,
+    b1c: number,
+    b2c: number,
+    lr: number,
+    eps: number,
+): boolean {
+    const oneMinusB1 = 1 - beta1;
+    const oneMinusB2 = 1 - beta2;
+    let exceptional = 0;
+    for (let i = 0; i < values.length; i++) {
+        const g = gradients[i] * gradientScale;
+        const m = beta1 * previousM[i] + oneMinusB1 * g;
+        const v = beta2 * previousV[i] + oneMinusB2 * g * g;
+        const mHat = m / b1c;
+        const vHat = v / b2c;
+        const parameter = values[i] - lr * mHat / (Math.sqrt(vHat) + eps);
+        nextParameters[i] = parameter;
+        nextM[i] = m;
+        nextV[i] = v;
+        gradients[i] = g;
+        // A non-finite value turns this into NaN. mHat needs no term of its
+        // own: a non-finite mHat always makes `parameter` non-finite too.
+        exceptional += (vHat + parameter) * 0;
+    }
+    return exceptional === 0;
 }
 
 // ── Network ─────────────────────────────────────────────────────────────────
@@ -922,7 +965,7 @@ export class Network {
     private hasAdamState = false;
     private activeOptimizer: TrainingConfig['optimizer'] | null = null;
     private optimizerStep = 0;
-    private adamDraft?: { weights: AdamDraft[]; biases: AdamDraft[] };
+    private adamDraft?: AdamDraft;
 
     // Forward-pass scratch — preallocated once, reused every call.
     private preActs: Float64Array[] = [];
@@ -1302,7 +1345,6 @@ export class Network {
                     training.adamEps ?? 1e-8,
                     clipScale,
                 );
-                this.scaleAndCaptureRecentGradient(clipScale);
             } else {
                 this.scaleAndCaptureRecentGradient(clipScale);
                 this.prepareOptimizer('sgdMomentum');
@@ -1529,16 +1571,19 @@ export class Network {
         this.hasAdamState = true;
     }
 
+    /** Apply the update and record the gradient it used as the recent gradient. */
     private applyCompiledOptimizerOnly(optimizer: OptimizerSpecV2, learningRate: number): void {
         switch (optimizer.kind) {
             case 'sgd':
                 this.prepareOptimizer('sgd');
                 this.stepSGD(learningRate);
+                this.captureRecentGradient();
                 break;
             case 'sgd-momentum':
                 this.prepareOptimizer('sgdMomentum');
                 this.ensureMomentumState();
                 this.stepMomentum(learningRate, optimizer.momentum);
+                this.captureRecentGradient();
                 break;
             case 'adam':
                 this.stepAdam(
@@ -1600,53 +1645,54 @@ export class Network {
         // optimizer kind, recent gradients, or any saved moment. A late
         // overflow must leave the previous checkpoint fully usable.
         const draft = this.adamDraft ??= {
-            weights: this.weights.map(createAdamDraft),
-            biases: this.biases.map(createAdamDraft),
+            weights: zeroedLike(this.weights),
+            biases: zeroedLike(this.biases),
+            mWeights: zeroedLike(this.weights),
+            mBiases: zeroedLike(this.biases),
+            vWeights: zeroedLike(this.weights),
+            vBiases: zeroedLike(this.biases),
         };
         const continuing = this.activeOptimizer === 'adam';
         const step = (continuing ? this.optimizerStep : 0) + 1;
         const b1c = 1 - Math.pow(beta1, step);
         const b2c = 1 - Math.pow(beta2, step);
-        const oneMinusB1 = 1 - beta1;
-        const oneMinusB2 = 1 - beta2;
 
         for (let group = 0; group < 2; group++) {
             const parameters = group === 0 ? this.biases : this.weights;
             const gradients = group === 0 ? this.biasGrads : this.weightGrads;
             const first = group === 0 ? this.mBiases : this.mWeights;
             const second = group === 0 ? this.vBiases : this.vWeights;
-            const next = group === 0 ? draft.biases : draft.weights;
+            const nextParameters = group === 0 ? draft.biases : draft.weights;
+            const nextFirst = group === 0 ? draft.mBiases : draft.mWeights;
+            const nextSecond = group === 0 ? draft.vBiases : draft.vWeights;
             for (let l = 0; l < parameters.length; l++) {
+                const values = parameters[l];
+                const nextM = nextFirst[l];
+                const nextV = nextSecond[l];
+                // A restored checkpoint can name Adam without holding moments.
                 const previousM = continuing ? first[l] : undefined;
                 const previousV = continuing ? second[l] : undefined;
-                const layer = next[l];
-                const values = parameters[l];
-                const grads = gradients[l];
-                const nextParameters = layer.parameters;
-                const nextM = layer.firstMoments;
-                const nextV = layer.secondMoments;
-                // Use zeroed scratch moments for the first step after switching
-                // optimizers. Each slot is read before its draft is written.
+                // Use zeroed scratch moments when there are none to continue.
+                // Each slot is read before its draft is written.
                 if (!previousM) nextM.fill(0);
                 if (!previousV) nextV.fill(0);
-                const previousFirst = previousM ?? nextM;
-                const previousSecond = previousV ?? nextV;
-                let exceptional = 0;
-                for (let i = 0; i < values.length; i++) {
-                    const g = grads[i] * gradientScale;
-                    const m = beta1 * previousFirst[i] + oneMinusB1 * g;
-                    const v = beta2 * previousSecond[i] + oneMinusB2 * g * g;
-                    const mHat = m / b1c;
-                    const vHat = v / b2c;
-                    const parameter = values[i] - lr * mHat / (Math.sqrt(vHat) + eps);
-                    nextParameters[i] = parameter;
-                    nextM[i] = m;
-                    nextV[i] = v;
-                    // Any nonfinite intermediate poisons the 0-product with
-                    // NaN. No ordinary slot needs a separate diagnostic.
-                    exceptional += (mHat + vHat + parameter) * 0;
-                }
-                if (exceptional !== 0) {
+                const finite = stageAdamBuffer(
+                    values,
+                    gradients[l],
+                    previousM ?? nextM,
+                    previousV ?? nextV,
+                    nextParameters[l],
+                    nextM,
+                    nextV,
+                    gradientScale,
+                    beta1,
+                    beta2,
+                    b1c,
+                    b2c,
+                    lr,
+                    eps,
+                );
+                if (!finite) {
                     // A sum of individually finite values can overflow; run
                     // the precise existing checks rather than rejecting it.
                     for (let i = 0; i < values.length; i++) {
@@ -1658,31 +1704,37 @@ export class Network {
 
         this.prepareOptimizer('adam');
         this.ensureAdamState();
-        for (let l = 0; l < this.weights.length; l++) {
-            // These arrays are private; getters and checkpoints copy them.
-            // Reuse the old live buffers as the next draft instead of copying
-            // every validated parameter and moment back a second time.
-            const w = draft.weights[l];
-            const b = draft.biases[l];
-            const oldWeights = this.weights[l];
-            const oldFirstWeights = this.mWeights[l];
-            const oldSecondWeights = this.vWeights[l];
-            const oldBiases = this.biases[l];
-            const oldFirstBiases = this.mBiases[l];
-            const oldSecondBiases = this.vBiases[l];
-            this.weights[l] = w.parameters;
-            this.mWeights[l] = w.firstMoments;
-            this.vWeights[l] = w.secondMoments;
-            this.biases[l] = b.parameters;
-            this.mBiases[l] = b.firstMoments;
-            this.vBiases[l] = b.secondMoments;
-            w.parameters = oldWeights;
-            w.firstMoments = oldFirstWeights;
-            w.secondMoments = oldSecondWeights;
-            b.parameters = oldBiases;
-            b.firstMoments = oldFirstBiases;
-            b.secondMoments = oldSecondBiases;
-        }
+        this.commitAdamDraft(draft);
+    }
+
+    /**
+     * Make the staged buffers live and keep the old ones as the next draft.
+     * These arrays are private (getters and checkpoints copy them), so swapping
+     * avoids copying every validated value back a second time.
+     */
+    private commitAdamDraft(draft: AdamDraft): void {
+        const { weights, biases, mWeights, mBiases, vWeights, vBiases } = this;
+        this.weights = draft.weights;
+        this.biases = draft.biases;
+        this.mWeights = draft.mWeights;
+        this.mBiases = draft.mBiases;
+        this.vWeights = draft.vWeights;
+        this.vBiases = draft.vBiases;
+        draft.weights = weights;
+        draft.biases = biases;
+        draft.mWeights = mWeights;
+        draft.mBiases = mBiases;
+        draft.vWeights = vWeights;
+        draft.vBiases = vBiases;
+
+        // The accumulators now hold the gradient this step used. Swap rather
+        // than copy; the caller zeroes the accumulators next.
+        const weightGradients = this.weightGrads;
+        const biasGradients = this.biasGrads;
+        this.weightGrads = this.recentWeightGrads;
+        this.biasGrads = this.recentBiasGrads;
+        this.recentWeightGrads = weightGradients;
+        this.recentBiasGrads = biasGradients;
     }
 
     // ── Mini-batch train ─────────────────────────────────────────────────────
@@ -1792,7 +1844,6 @@ export class Network {
             );
 
             this.applyCompiledOptimizerOnly(training.optimizer, learningRate);
-            this.captureRecentGradient();
             this.finishTrainingUpdate();
             const postUpdateDataLoss = this.evaluateCompiledDataLossSelection(
                 inputs,
