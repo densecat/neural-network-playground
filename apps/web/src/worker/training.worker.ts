@@ -1319,6 +1319,13 @@ function resetGpuSession(): void {
     state.gridFreshFromGpu = false;
 }
 
+// The first dispatch also compiles the pipeline, which often outlasts an
+// ordinary read, so it is paid for during background setup.
+const GPU_WARMUP_TIMEOUT_MS = 5_000;
+// An ordinary read holds only the one frame lease. This rides out a slow frame
+// or a busy device while a hung one still stalls plots only briefly.
+const GPU_READBACK_TIMEOUT_MS = 250;
+
 // Setup is optional and never holds the visual lease. While the device is
 // pending, unavailable or failed, training continues with normal CPU plots.
 async function initializeGpuPredictor(session: GpuSession): Promise<void> {
@@ -1345,6 +1352,12 @@ async function initializeGpuPredictor(session: GpuSession): Promise<void> {
             outputActivation: networkConfig.outputActivation,
         });
         predictor.setGridInputs(gridInputsFlat);
+        // Both read paths share this pipeline. New WebGPU buffers are zeroed,
+        // so no weights are needed; the result is thrown away.
+        await withinGridBudget(
+            predictor.predictGridInto(new Float32Array(state.gridInputs.length)),
+            GPU_WARMUP_TIMEOUT_MS,
+        );
         if (current()) state.gpuPredictor = predictor;
         else disposeGpuPredictor(predictor);
     } catch (err) {
@@ -1353,16 +1366,16 @@ async function initializeGpuPredictor(session: GpuSession): Promise<void> {
     }
 }
 
-/** Never wait longer than one scheduled tick for an optional device read.
+/** Bound the wait for an optional device read.
  * Racing attaches a rejection handler to the original promise even after
  * the timeout; the caller retires that predictor and its staging arrays. */
-async function withinGridBudget(readback: Promise<void>): Promise<void> {
+async function withinGridBudget(readback: Promise<void>, limitMs: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         await Promise.race([
             readback,
             new Promise<never>((_, reject) => {
-                timer = setTimeout(() => reject(new Error('GPU grid readback timed out')), TRAIN_TICK_INTERVAL_MS);
+                timer = setTimeout(() => reject(new Error('GPU grid readback timed out')), limitMs);
             }),
         ]);
     } finally {
@@ -1416,7 +1429,7 @@ async function runGpuGridIfDue(): Promise<void> {
         workerPerfMark('perf:worker:predictGridGpu:start');
         await withinGridBudget(stagedNeurons
             ? predictor.predictGridWithNeuronsInto(stagedOutput, stagedNeurons)
-            : predictor.predictGridInto(stagedOutput));
+            : predictor.predictGridInto(stagedOutput), GPU_READBACK_TIMEOUT_MS);
         workerPerfMeasure('perf:worker:predictGridGpu', 'perf:worker:predictGridGpu:start');
         if (current()) {
             for (let index = 0; index < stagedOutput.length; index++) {

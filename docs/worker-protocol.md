@@ -45,9 +45,11 @@ before use.
   messages from another run and snapshots older than the current one. After a
   Step, Restore or Branch it also drops late snapshots and statuses from
   before it. Restore and Branch drop earlier evidence too.
-- **The GPU never blocks plots.** Device setup runs in the background and each
-  read has one tick to finish. On a timeout or error the worker drops the GPU
-  path and uses the CPU until the next reset or restore.
+- **The GPU never stalls training.** Device setup, including a warm-up read
+  limited to 5 s, runs in the background while the CPU draws the plots. Each
+  later read has 250 ms and holds back only the next frame. On a timeout or
+  error the worker drops the GPU path and uses the CPU until the next reset or
+  restore.
 - **Heavy arrays stay out of React.** Grids, weights and histograms go to
   `worker/frameBuffer.ts`. Each domain has a version counter; components
   subscribe to the counter they need and read the buffer when they paint.

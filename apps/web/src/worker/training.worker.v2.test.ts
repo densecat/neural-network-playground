@@ -1861,10 +1861,15 @@ describe('training worker scientific-trust V2 boundary', () => {
             const cpu = vi.spyOn(Network.prototype, 'predictGridWithNeuronsInto');
             setGpuPredictorForTests(gpu.predictor);
             capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
-            const frames = await drain(capture, 6);
+            // Inside the read limit only the next frame waits.
+            expect(await drain(capture, 15)).toEqual([]);
+            expect(gpu.predictor.dispose).not.toHaveBeenCalled();
+            const frames = await drain(capture, 7);
             expect(frames.length).toBeGreaterThanOrEqual(5);
             expect(frames[0].artifacts?.neuronGrids?.model).toEqual(frames[0].model);
-            expect(frames.at(-1)?.model.step).toBe(6);
+            // Training advanced on every tick, including while the read hung.
+            expect(frames[0].model.step).toBeGreaterThanOrEqual(16);
+            expect(frames.at(-1)?.model.step).toBe(22);
             expect(gpu.predictor.dispose).toHaveBeenCalledTimes(1);
             const [output, neurons] = gpu.predictor.predictGridWithNeuronsInto.mock.calls[0];
             // Timeout must not transfer or reuse buffers a late device may still fill.
@@ -1874,13 +1879,97 @@ describe('training worker scientific-trust V2 boundary', () => {
             expect(Object.is(cpu.mock.calls[0][2], neurons)).toBe(false);
             gpu.release();
             const next = await drain(capture, 4);
-            expect(next.map((frame) => frame.model.step)).toEqual([7, 8, 9, 10]);
+            expect(next.map((frame) => frame.model.step)).toEqual([23, 24, 25, 26]);
             for (const frame of [...frames, ...next]) {
                 expect(frame.outputGrid?.includes(gpu.staleValue)).not.toBe(true);
                 expect(frame.neuronGrids?.includes(gpu.staleValue)).not.toBe(true);
             }
             expect(gpu.predictor.predictGridWithNeuronsInto).toHaveBeenCalledTimes(1);
             expect(warn).toHaveBeenCalledTimes(1);
+            capture.dispatch({ type: 'stopTraining' });
+            await flushMicrotasks();
+        });
+
+        // Goes through real setup, with reads that take as long as `delays` says.
+        function installSlowDevice(delays: (number | 'hang')[]) {
+            const read = () => {
+                const delay = delays.shift() ?? 0;
+                if (delay === 'hang') return new Promise<void>(() => undefined);
+                return delay === 0 ? Promise.resolve()
+                    : new Promise<void>((resolve) => { setTimeout(resolve, delay); });
+            };
+            const predictor = {
+                setGridInputs: vi.fn(),
+                updateWeights: vi.fn(),
+                predictGridInto: vi.fn((output: Float32Array) => {
+                    output.fill(0.25);
+                    return read();
+                }),
+                predictGridWithNeuronsInto: vi.fn((output: Float32Array, neurons: Float32Array) => {
+                    output.fill(0.25);
+                    neurons.fill(0.75);
+                    return read();
+                }),
+                dispose: vi.fn(),
+            };
+            setGpuInitializationForTests({
+                detect: async () => ({}) as DetectedGpuDevice,
+                create: () => predictor as unknown as ReturnType<NonNullable<GpuDetectionOverrides['create']>>,
+            });
+            return predictor;
+        }
+
+        it('keeps the predictor when its first reads are slower than one tick', async () => {
+            const capture = await setup();
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            const predictor = installSlowDevice([50, 50]);
+            capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
+            const frames = await drain(capture, 20);
+            expect(predictor.dispose).not.toHaveBeenCalled();
+            expect(warn).not.toHaveBeenCalled();
+            expect(predictor.predictGridWithNeuronsInto.mock.calls.length).toBeGreaterThan(1);
+            const drawn = frames.filter((frame) => frame.outputGrid).at(-1);
+            expect(drawn?.outputGrid?.[0]).toBe(0.25);
+            expect(drawn?.neuronGrids?.[0]).toBe(0.75);
+            capture.dispatch({ type: 'stopTraining' });
+            await flushMicrotasks();
+        });
+
+        it('keeps CPU plots moving during a hung warm-up, then drops the GPU path', async () => {
+            const capture = await setup();
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            const cpu = vi.spyOn(Network.prototype, 'predictGridWithNeuronsInto');
+            const predictor = installSlowDevice(['hang']);
+            capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
+            const pending = await drain(capture, 10);
+            expect(pending.map((frame) => frame.model.step)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+            expect(predictor.predictGridInto).toHaveBeenCalledTimes(1);
+            // The warm-up writes only into its own throwaway array.
+            const [warmup] = predictor.predictGridInto.mock.calls[0];
+            expect(cpu.mock.calls.some((call) => Object.is(call[1], warmup))).toBe(false);
+            expect(predictor.dispose).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(predictor.dispose).toHaveBeenCalledTimes(1);
+            expect(warn).toHaveBeenCalledTimes(1);
+            // Release the one frame delivered during that jump.
+            const held = snapshotMessages(capture.messages).at(-1)!;
+            capture.dispatch({ type: 'frameAck', runId: held.runId, snapshotId: held.snapshotId });
+            expect((await drain(capture, 3)).length).toBeGreaterThanOrEqual(2);
+            expect(predictor.predictGridWithNeuronsInto).not.toHaveBeenCalled();
+            capture.dispatch({ type: 'stopTraining' });
+            await flushMicrotasks();
+        });
+
+        it('discards a warm-up that finishes after the GPU was switched off', async () => {
+            const capture = await setup();
+            const predictor = installSlowDevice([50]);
+            capture.dispatch({ type: 'startTraining', stepsPerFrame: 1 });
+            await drain(capture, 2);
+            expect(predictor.predictGridInto).toHaveBeenCalledTimes(1);
+            workerApi.setWebGpuEnabled(false);
+            await drain(capture, 5);
+            expect(predictor.dispose).toHaveBeenCalledTimes(1);
+            expect(predictor.predictGridWithNeuronsInto).not.toHaveBeenCalled();
             capture.dispatch({ type: 'stopTraining' });
             await flushMicrotasks();
         });
