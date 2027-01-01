@@ -1,0 +1,41 @@
+.atelier-change {min-width:0;grid-column:1/-1}
+.change-panel {position:relative;display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 32px;padding:4px;font-size:14px}
+.atelier .change-panel h2 {font-size:14px;line-height:20px;margin:0 0 4px}
+.change-panel>p {flex:1 0 100%;margin:0;line-height:20px;color:var(--text-secondary)}
+.change-dots {flex:3 1 400px;min-width:0}
+.change-inputs {flex:2 1 340px;min-width:0}
+.change-messiness {flex:1 1 200px;min-width:0}
+.change-messiness>div {display:flex;align-items:center;gap:8px}
+.change-messiness input {flex:1;min-width:0;min-height:44px;margin:0;accent-color:var(--color-primary)}
+.change-messiness span {min-width:4ch;text-align:right;font-variant-numeric:tabular-nums}
+.change-tiles {position:relative;display:grid;grid-template-columns:repeat(auto-fill,64px);gap:4px;padding:3px}
+.atelier .change-panel button.change-tile {display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;padding:2px 0;font-size:11px;line-height:16px;white-space:nowrap}
+.atelier .change-panel button.change-tile[aria-pressed="true"] {border-color:var(--color-primary);box-shadow:inset 0 0 0 1px var(--color-primary);background:var(--bg-secondary)}
+.change-tile:focus-visible {outline-offset:1px}
+.change-picture {width:44px;height:44px}
+.change-picture canvas {display:block;width:100%;height:100%}
+.change-stepper {display:flex;align-items:center;gap:8px}
+.atelier .change-panel .change-stepper button {width:44px;padding:0;font-size:20px}
+.change-stepper>span {min-width:2ch;text-align:center;font-variant-numeric:tabular-nums}
+.change-panel [aria-disabled="true"] {cursor:not-allowed}
+.change-stepper [aria-disabled="true"] {opacity:.48}
+
+.atelier-network[data-layout="stacked"][data-changing] {grid-template-rows:auto minmax(0,1fr)}
+
+/* One narrow column that scrolls by itself, so it never makes the page taller. */
+.atelier-network[data-layout="wide"] .atelier-change {grid-column:auto;align-self:stretch;height:0;min-height:100%;overflow:auto}
+.atelier-network[data-layout="wide"] .change-panel {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.atelier-network[data-layout="wide"] .change-tiles {grid-template-columns:repeat(3,minmax(0,1fr))}
+.atelier-network[data-layout="wide"] .change-picture {width:40px;height:40px}
+
+.atelier-network[data-layout="compact"] .change-panel {display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:0}
+.atelier-network[data-layout="compact"] .change-panel>p {font-size:13px}
+.atelier-network[data-layout="compact"] .change-tiles {display:flex;overflow-x:auto}
+.atelier-network[data-layout="compact"] .change-tile {flex:0 0 64px}
+.atelier-network:is([data-layout="compact"],[data-layout="wide"]) :is(.change-messiness,.change-layers) {display:flex;align-items:center;gap:8px}
+.atelier-network:is([data-layout="compact"],[data-layout="wide"]) :is(.change-messiness,.change-layers) h2 {margin:0;min-width:11ch}
+.atelier-network:is([data-layout="compact"],[data-layout="wide"]) .change-messiness>div {flex:1;min-width:0}
+/* The header's buttons hang a few pixels below the heading. */
+.atelier-network[data-layout="compact"] .atelier-change {padding-top:8px}
+.atelier-network[data-layout="wide"] :is(.change-messiness,.change-layers) h2 {min-width:5.2em}
+.atelier-network[data-layout="wide"] .change-stepper {gap:4px}

@@ -26,6 +26,10 @@ Play has one question as its headline, one line that says how learning is going,
 
 An active lesson counts as a narrower screen: Play uses the two-picture layout and the Lab takes its place. Controls have 44px targets, safe-area padding, visible keyboard focus, and respect reduced motion and forced colors.
 
+Each hidden layer has − and + above it, in the label row, so they stay under the pointer while neurons come and go. Where layers are close together the word "neurons" gives way to the number, and on the narrowest screens the buttons stack. At 1 and 16 neurons a button is marked unavailable but keeps focus.
+
+Change opens a panel with the dot shapes, messiness, inputs and layers. It takes the left column on wide screens, a row above the network on tablets, and the place of the prediction on phones, where the tiles scroll sideways. It closes with the same button or Escape, and when a neuron is selected. Input pictures run from each input's lowest value (blue) to its highest (orange).
+
 The play bar holds play, step, reset, speed, one large score, a small loss curve, the number of tries and a status line. Every value has a fixed width, so learning moves nothing.
 
 One modal owns focus at a time. Escape dismisses the innermost dismissible surface. Essential errors persist beside their actions; transient status is reserved for acknowledgements. Setup changes have a shared Apply changes / Cancel footer and a guarded exit. Numeric drafts may be incomplete; canonical candidate validation determines whether they can apply. Share opens Lab → Code only after that guard succeeds, and the chosen code format is kept.

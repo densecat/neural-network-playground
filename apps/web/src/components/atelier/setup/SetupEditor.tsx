@@ -1,24 +1,13 @@
 import { useEffect, useId, useMemo, useRef, type FocusEvent } from 'react';
-import { ALL_FEATURES, ACTIVATION_LABELS, type DatasetId } from '@nn-playground/engine';
+import { ALL_FEATURES, ACTIVATION_LABELS } from '@nn-playground/engine';
 import { PREPARED_PRESETS, MAX_NEURONS_PER_LAYER } from '@nn-playground/shared';
 import type { RecipeDraftController, SetupTab } from '../../../hooks/useRecipeDraft.ts';
 import { deriveDatasetPreviewModel } from '../../controls/datasetPreviewModel.ts';
 import { DatasetPreviewCanvas } from '../../controls/DatasetPreviewCanvas.tsx';
+import { DATASETS } from '../../controls/datasetLabels.ts';
 import { RecipeChanges } from '../saved/RecipeChanges.tsx';
 import './setup.css';
 export type { SetupTab } from '../../../hooks/useRecipeDraft.ts';
-const DATASETS: [DatasetId, string][] = [
-    ['circle', 'Circle'],
-    ['xor', 'XOR'],
-    ['gauss', 'Gaussian'],
-    ['spiral', 'Spiral'],
-    ['moons', 'Moons'],
-    ['checkerboard', 'Checker'],
-    ['rings', 'Rings'],
-    ['heart', 'Heart'],
-    ['three-class-clusters', 'Three-Class'],
-    ['reg-plane', 'Plane'],
-    ['reg-gauss', 'Multi-Gauss']];
 const OPTIMIZERS = { sgd: { kind: 'sgd' }, 'sgd-momentum': { kind: 'sgd-momentum', momentum: 0.9 }, adam: { kind: 'adam', beta1: 0.9, beta2: 0.999, epsilon: 1e-8 } };
 const SCHEDULES = { constant: { kind: 'constant' }, step: { kind: 'step', interval: 100, gamma: 0.9 }, cosine: { kind: 'cosine', totalSteps: 1000, minimumRate: 0.001 } };
 const LABELS: Record<string, string> = {

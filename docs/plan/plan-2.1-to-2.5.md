@@ -162,6 +162,10 @@ Sizes are small (S), medium (M) and large (L), compared with each other.
 
 The functions behind these edits already exist and are tested. I kept them during the cleanup for this reason.
 
+**Checked when 2.2 started:** true for the recipe changes themselves (layer sizes, dots, noise, inputs) and for publishing them, where a newer edit already replaces an older one. Not covered: limits on neurons and layers, undo, and carrying on after an edit. Apply leaves training paused, so "keeps running" was new work.
+
+**Built:** all five items. Neurons change on the network. Dots, messiness, inputs and layers sit behind one Change button, because Play may show at most 24 controls. Undo and Redo appear after the first change. Still open: a check by touch on a real phone, and the release.
+
 **A choice to know about:** every edit starts the network from scratch, as Apply does now. If it was running, it keeps running. Letting a network keep what it learned while it grows would be lovely, but it needs new engine work, so it is a later idea.
 
 ### Done when

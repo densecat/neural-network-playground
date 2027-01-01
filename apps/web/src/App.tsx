@@ -5,6 +5,7 @@ import { useLayoutStore } from './store/useLayoutStore.ts';
 import { useTrainingStore } from './store/useTrainingStore.ts';
 import { selectCheckpointBranchComplete } from './store/evidenceSelectors.ts';
 import { usePlaygroundStore } from './store/usePlaygroundStore.ts';
+import { useEditHistory, type EditNetwork } from './store/editHistory.ts';
 import { useThemeEffect } from './store/theme.ts';
 import { useSaveCurrentRun } from './hooks/useSaveCurrentRun.ts';
 import { useTraining } from './hooks/useTraining.ts';
@@ -21,13 +22,14 @@ import { Play, type PlayProps } from './components/play/Play.tsx';
 import { DatasetPlotStatus, Prediction, selectDatasetPlotStatus } from './components/play/Prediction.tsx';
 import { PlayBar, getTrainingUnavailableReason } from './components/play/PlayBar.tsx';
 import { LearningStatus } from './components/play/LearningStatus.tsx';
+import { ChangeActions } from './components/play/ChangeActions.tsx';
 import { DATASET_QUESTIONS } from './components/play/describeLearning.ts';
 import { AccessibilityAnnouncer } from './components/layout/AccessibilityAnnouncer.tsx';
 import { CompatibilityState } from './components/common/CompatibilityState.tsx';
 import { ErrorBoundary } from './components/common/ErrorBoundary.tsx';
 import type { LessonTarget } from './lessons/lessonRegistry.ts';
 import type { LabSection } from './productShell/atelierTypes.ts';
-import { resolveTrainingShortcut, TRAINING_SHORTCUTS } from './shortcuts/trainingShortcuts.ts';
+import { HISTORY_SHORTCUTS, resolveHistoryShortcut, resolveTrainingShortcut, TRAINING_SHORTCUTS } from './shortcuts/trainingShortcuts.ts';
 
 const ConceptLibrary = lazyView(() => import('./components/EducationContent.ts').then((module) => module.ConceptLibrary));
 const GuidedLessonPanel = lazyView(() => import('./components/EducationContent.ts').then((module) => module.GuidedLessonPanel));
@@ -66,6 +68,7 @@ function AtelierShell() {
     const task = usePlaygroundStore((s) => s.access.status === 'ready' ? s.access.prepared.document.recipe.task : null);
     const urlSyncNotice = usePlaygroundStore((s) => s.urlSyncNotice);
     const [helpOpen, setHelpOpen] = useState(false);
+    const [changing, setChanging] = useState(false);
     const [pendingNavigation, setPendingNavigation] = useState<(() => void) | null>(null);
     const [lessonsVisited, setLessonsVisited] = useState(destination === 'lessons' || activeLessonId !== null);
     const [lessonHighlight, setLessonHighlight] = useState<LessonTarget | null>(null);
@@ -90,6 +93,24 @@ function AtelierShell() {
             if (draftRef.current.commands.variation(record)) useLayoutStore.getState().openSetup('training');
         });
     }, [requestGuardedNavigation]);
+    // Unapplied setup changes are settled first, so neither they nor this edit gets lost.
+    const changeNetwork = useCallback((change: () => void) => {
+        requestGuardedNavigation(() => {
+            // An untouched draft can still hold the recipe from before this change.
+            draftRef.current.commands.cancel();
+            change();
+        });
+    }, [requestGuardedNavigation]);
+    const editNetwork = useCallback<EditNetwork>((edit, options) => changeNetwork(() => useEditHistory.getState().editNetwork(edit, options)), [changeNetwork]);
+    const undo = useCallback(() => changeNetwork(() => useEditHistory.getState().undo()), [changeNetwork]);
+    const redo = useCallback(() => changeNetwork(() => useEditHistory.getState().redo()), [changeNetwork]);
+    // The panel and a neuron's details take turns.
+    const { selectedNode, commands: selectionCommands } = selection;
+    const onChanging = useCallback((open: boolean) => {
+        if (open) selectionCommands.clearSelection();
+        setChanging(open);
+    }, [selectionCommands]);
+    useEffect(() => { if (selectedNode) setChanging(false); }, [selectedNode]);
     useEffect(() => { if (destination === 'lessons') setLessonsVisited(true); }, [destination]);
 
     // The Lab opens beside the network where both fit, and in its place where they do not.
@@ -139,6 +160,14 @@ function AtelierShell() {
     useEffect(() => {
         const handler = (event: KeyboardEvent) => {
             if (workerError || event.isComposing || document.querySelector('dialog[open], [role="menu"]')) return;
+            const history = onPlayground ? resolveHistoryShortcut(event) : null;
+            if (history) {
+                const { past, future } = useEditHistory.getState();
+                if ((history === 'undo' ? past : future).length === 0) return;
+                event.preventDefault();
+                (history === 'undo' ? undo : redo)();
+                return;
+            }
             const action = resolveTrainingShortcut(event);
             if (!action) return;
             const current = useTrainingStore.getState();
@@ -152,7 +181,7 @@ function AtelierShell() {
         };
         window.addEventListener('keydown',handler);
         return () => window.removeEventListener('keydown',handler);
-    }, [workerError]);
+    }, [workerError, onPlayground, undo, redo]);
 
     useEffect(() => {
         if (pendingNavigation && !draft.dirty && !draft.submitted && !draft.error) {
@@ -162,7 +191,7 @@ function AtelierShell() {
 
     const workspace = <div key="workspace" className="atelier-workspace" hidden={!onPlayground}>
         {showPlay && <ErrorBoundary title="Workspace unavailable" description="This view could not render. Your experiment remains available in the Lab.">
-            <PlayWorkspace layout={layout} overlay={overlay} selection={selection} />
+            <PlayWorkspace layout={layout} overlay={overlay} selection={selection} onEdit={editNetwork} changing={changing} onChanging={onChanging} />
         </ErrorBoundary>}
         <Lab section={lab} prediction={<LivePrediction overlay={overlay} picture={labAlone} details />} draft={draft} training={training} saveController={saveController}
             regression={regression} onSection={openLab} onClose={() => leaveSetup(() => { useLayoutStore.getState().closeLab(); document.querySelector<HTMLElement>('[aria-controls="lab"]')?.focus(); })} onTryVariation={tryVariation} />
@@ -179,7 +208,7 @@ function AtelierShell() {
             onHelp={() => setHelpOpen(true)} />
         <main data-guided={activeLessonId && onPlayground ? 'true' : undefined} id="main-content" tabIndex={-1} className="atelier-main" aria-label="Neural network playground workspace">
             <div className="atelier-heading">{onPlayground
-                ? <><h1 className={labAlone ? 'sr-only' : undefined}>{task ? DATASET_QUESTIONS[task.dataset] : 'Experiment'}</h1>{!labAlone && <LearningStatus />}</>
+                ? <><h1 className={labAlone ? 'sr-only' : undefined}>{task ? DATASET_QUESTIONS[task.dataset] : 'Experiment'}</h1>{!labAlone && <LearningStatus />}{showPlay && <ChangeActions changing={changing} onChanging={onChanging} onUndo={undo} onRedo={redo} />}</>
                 : <><h1>Learn by experimenting</h1><p>Small experiments. Ideas that become visible.</p></>}</div>
             {onPlayground && urlSyncNotice && <div className="atelier-notice"><p role="status">{urlSyncNotice}</p><button type="button" onClick={() => usePlaygroundStore.getState().syncToUrl()}>Retry address update</button></div>}
             {configError && <div className="atelier-notice" role="alert"><p>{configError}</p><button type="button" onClick={() => useTrainingStore.getState().retryConfigSync()}>Retry configuration</button></div>}
@@ -189,10 +218,10 @@ function AtelierShell() {
         </main>
         <PlayBar training={training} />
         {!workerError && !pendingNavigation && helpOpen && <Dialog title="Shortcuts & help" onClose={() => setHelpOpen(false)}>
-            <div className="atelier-help"><p>Press play and watch the network learn. Open the Lab to change the dots, the network or how it learns, and to see exact numbers. Training continues when you change views.</p><dl>{TRAINING_SHORTCUTS.map((shortcut) => <div key={shortcut.code}><dt><kbd>{shortcut.label}</kbd></dt><dd>{shortcut.description}</dd></div>)}</dl><p>Shortcuts are inactive while editing fields or using a menu or dialog. Step is available while paused.</p><p>Saved runs hold evaluated evidence. Applying a saved recipe starts a fresh model; session checkpoints restore parameters and optimizer state. Eligible checkpoints can branch into a new run with seeded replay.</p><OptionalView title="Concept library unavailable"><ConceptLibrary /></OptionalView></div>
+            <div className="atelier-help"><p>Press play and watch the network learn. + and − above a layer change its neurons; Change opens the dots, inputs and layers. The network then starts over. Open the Lab to change how it learns and to see exact numbers. Training continues when you change views.</p><dl>{[...TRAINING_SHORTCUTS, ...HISTORY_SHORTCUTS].map((shortcut) => <div key={shortcut.label}><dt><kbd>{shortcut.label}</kbd></dt><dd>{shortcut.description}</dd></div>)}</dl><p>Shortcuts are inactive while editing fields or using a menu or dialog. Step is available while paused.</p><p>Saved runs hold evaluated evidence. Applying a saved recipe starts a fresh model; session checkpoints restore parameters and optimizer state. Eligible checkpoints can branch into a new run with seeded replay.</p><OptionalView title="Concept library unavailable"><ConceptLibrary /></OptionalView></div>
         </Dialog>}
         {!workerError && pendingNavigation && <Dialog title="Apply your setup changes?" onClose={() => { if (!draft.busy) setPendingNavigation(null); }} alert>
-            <p>Your setup has changes that are not applied yet. Apply them before leaving, discard them, or stay to keep editing.</p>
+            <p>Your setup has changes that are not applied yet. Apply them first, discard them, or stay to keep editing.</p>
             {draft.error && <div role="alert" className="atelier-error"><p>{draft.error}</p>{draft.submitted && <button type="button" onClick={draft.commands.retry}>Retry configuration</button>}</div>}
             <div className="atelier-dialog-actions"><button type="button" disabled={draft.busy || draft.submitted} onClick={() => setPendingNavigation(null)}>Stay</button><button type="button" disabled={draft.busy || draft.submitted} onClick={() => { draft.commands.cancel(); const action = pendingNavigation; setPendingNavigation(null); action(); }}>Discard changes</button><button type="button" className="atelier-primary" disabled={!draft.canApply} onClick={() => { void draft.commands.apply(); }}>Apply changes</button></div>
         </Dialog>}
@@ -201,9 +230,9 @@ function AtelierShell() {
 }
 
 // Controller state stays with the shell while frame subscriptions follow the evidence views.
-function PlayWorkspace({ layout, selection, overlay }: { layout: PlayProps['layout']; selection: NetworkSelectionState; overlay: DecisionOverlayPreference }) {
+function PlayWorkspace({ layout, selection, overlay, onEdit, changing, onChanging }: Pick<PlayProps, 'layout' | 'onEdit' | 'changing' | 'onChanging'> & { selection: NetworkSelectionState; overlay: DecisionOverlayPreference }) {
     const graph = useNetworkSelectionModel(selection, true);
-    return <Play layout={layout} graph={graph} prediction={<LivePrediction overlay={overlay} />} />;
+    return <Play layout={layout} graph={graph} onEdit={onEdit} changing={changing} onChanging={onChanging} prediction={<LivePrediction overlay={overlay} />} />;
 }
 
 const LivePrediction = memo(function LivePrediction(props: { overlay: DecisionOverlayPreference; picture?: boolean; details?: boolean }) {

@@ -97,3 +97,24 @@ html:has(.atelier[data-lab]),.lab {scroll-padding-top:80px}
 .atelier:is([data-bar="phone"],[data-bar="tiny"]) .play-curve svg {height:30px}
 .atelier[data-bar="tiny"] .play-progress {grid-column:1/-1;grid-row:3;display:flex;justify-content:space-between}
 .atelier[data-bar="tablet"] .play-bar {gap:8px 16px;padding-inline:16px;grid-template-columns:auto auto minmax(60px,1fr) 130px}
+/* Change, Undo and Redo at the end of the heading. The margins and the squeezed status keep the row no taller. */
+.change-actions,.change-history {display:flex;flex:none;gap:4px}
+.change-actions {margin:-10px 0 -10px auto;align-self:center}
+.atelier .change-actions [aria-expanded="true"] {border-color:var(--color-primary);box-shadow:inset 0 0 0 1px var(--color-primary);background:var(--bg-secondary)}
+.change-actions [aria-disabled="true"] {cursor:not-allowed;opacity:.48}
+.atelier-heading:has(.change-actions) .atelier-learning-status {flex:1 1 0;min-width:0;align-self:center}
+@container atelier (min-width:760px) {
+  .atelier-heading:has(.change-actions) {flex-wrap:nowrap}
+}
+@container atelier (min-width:760px) and (max-width:899px) {
+  .atelier-heading:has(.change-actions) h1 {font-size:26px;line-height:38px}
+  .atelier-heading:has(.change-actions) .atelier-learning-status {font-size:14px;line-height:18px}
+}
+@container atelier (max-width:759px) {
+  .atelier-heading:has(.change-actions) h1 {flex-basis:100%}
+  .atelier .change-actions button:not(.atelier-icon-button) {padding-inline:6px;font-size:14px}
+  .atelier-heading:has(.change-history) .atelier-learning-status {font-size:12px;line-height:12px}
+}
+@container atelier (max-width:359px) {
+  .atelier-heading:has(.change-actions) .atelier-learning-status {font-size:12px;line-height:12px}
+}

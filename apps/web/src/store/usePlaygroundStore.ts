@@ -86,6 +86,8 @@ export interface PlaygroundStore {
     editRecipe(
         edit: (recipe: ValidatedStandardExperimentRecipeV2) => RecipeEditResult,
     ): Promise<StoreRecipeEditResult>;
+    /** The recipe the next edit builds on, which can still be preparing. */
+    latestRecipe(): ValidatedStandardExperimentRecipeV2 | null;
     editView(
         edit: (
             view: ValidatedExperimentDocumentV2['view'],
@@ -406,6 +408,7 @@ export function createPlaygroundStore(
                 return result;
             },
             editRecipe,
+            latestRecipe: () => latestCandidateDocument?.recipe ?? null,
             editView,
             applyRecipe,
             syncToUrl: () => {

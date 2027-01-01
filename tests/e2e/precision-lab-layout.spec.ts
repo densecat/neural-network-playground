@@ -119,7 +119,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 900
         await page.evaluate(async () => { await document.fonts.ready; });
         await page.getByRole('combobox', { name: 'Steps per frame' }).selectOption('50');
         const regions = page.locator('.atelier-heading, .atelier-network > section, .network-graph-plot, .decision-boundary, .play-bar');
-        const bounds = () => regions.evaluateAll((nodes) => nodes.map((node) => ({ name: node.className, rect: { ...node.getBoundingClientRect().toJSON(), y: node.getBoundingClientRect().y + window.scrollY } })));
+        // The page may scroll in between (WebKit does, on the click). A region in the page is measured from
+        // its top; the sticky bar stays put on the screen instead, so it is measured there.
+        const bounds = () => regions.evaluateAll((nodes) => nodes.map((node) => {
+            const rect = node.getBoundingClientRect();
+            const scrolled = getComputedStyle(node).position === 'sticky' ? 0 : window.scrollY;
+            return { name: node.className, rect: { ...rect.toJSON(), y: rect.y + scrolled } };
+        }));
         await page.getByRole('button', { name: 'Play training', exact: true }).scrollIntoViewIfNeeded();
         const before = await bounds();
         const overflowBefore = await horizontalOverflow(page);
