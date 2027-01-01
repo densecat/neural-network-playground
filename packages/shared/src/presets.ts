@@ -7,7 +7,7 @@ import type {
 
 interface RawRecipeCatalogEntry {
     readonly id: RecipeId;
-    readonly revision: 1;
+    readonly revision: 1 | 2;
     readonly title: string;
     readonly description: string;
     readonly learningGoal?: string;
@@ -94,14 +94,24 @@ const RAW_PRESETS = [
     },
     {
         id: 'spiral-deep',
-        revision: 1,
+        revision: 2,
         title: 'Spiral with Deeper Network',
         description: 'The spiral dataset requires a deeper network to learn.',
         learningGoal: 'Deeper networks can learn more complex decision boundaries.',
         difficulty: 'advanced',
         recipe: {
             ...BASE_RECIPE,
-            model: { ...BASE_RECIPE.model, hiddenLayers: [8, 8, 4] },
+            // Revision 1 (tanh, 8-8-4, plain SGD at 0.03) stayed near guessing on every seed tried.
+            model: {
+                ...BASE_RECIPE.model,
+                hiddenLayers: [16, 16, 8],
+                hiddenActivation: 'relu',
+            },
+            training: {
+                ...BASE_RECIPE.training,
+                learningRate: 0.01,
+                optimizer: { kind: 'adam', beta1: 0.9, beta2: 0.999, epsilon: 1e-8 },
+            },
             task: { kind: 'binary-classification', dataset: 'spiral' },
             objective: BINARY_OBJECTIVE,
         },

@@ -233,7 +233,7 @@ export const LESSON_DEFINITIONS = [
         id: 'lesson-spiral-depth',
         title: 'Spiral Needs Depth',
         summary: 'Explore why twisted data needs more capacity and steadier training.',
-        recipeRef: { id: 'spiral-deep', revision: 1 },
+        recipeRef: { id: 'spiral-deep', revision: 2 },
         estimatedMinutes: 5,
         steps: [
             {
@@ -270,7 +270,7 @@ export const LESSON_DEFINITIONS = [
                 phase: 'run',
                 evidenceView: 'boundary',
                 body: 'Run training for longer than the simpler lessons and watch the boundary untwist section by section.',
-                tryThis: 'Select Step once, then watch for a local spiral-boundary change in What it believes.',
+                tryThis: 'Select Play, then watch the boundary in What it believes wrap around the spiral until the status line says Got it.',
             },
         ],
     },
@@ -325,7 +325,7 @@ export const LESSON_DEFINITIONS = [
         id: 'lesson-regularization-overfitting',
         title: 'Regularization and Overfitting',
         summary: 'Use regularization and capacity choices to manage the gap between train and test behavior.',
-        recipeRef: { id: 'spiral-deep', revision: 1 },
+        recipeRef: { id: 'spiral-deep', revision: 2 },
         estimatedMinutes: 5,
         steps: [
             {
