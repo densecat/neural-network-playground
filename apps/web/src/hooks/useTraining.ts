@@ -1218,6 +1218,7 @@ export function useTraining(): TrainingHook {
         const candidate: RejectedConfigRequest = { runRequestId, runRequestSource: requestSource, prepared };
         const source = requestSource === 'document' ? ts.pendingConfigSource ?? 'setup' : requestSource;
         if (ts.pendingConfigSource !== source) ts.beginConfigChange(source);
+        const configChangeId = useTrainingStore.getState().configChangeId;
         // Edits made on the network keep training going; a later edit in a quick series inherits that.
         resumeAfterSyncRef.current = source === 'network' && (resumeAfterSyncRef.current || isPlayingRef.current || queuedPlayRef.current !== null);
         const seq = beginConfigSync();
@@ -1327,7 +1328,8 @@ export function useTraining(): TrainingHook {
                 }
             }
             if (!publicationIsCurrent()) return;
-            ts.finishConfigChange();
+            // A newer change that is still being prepared keeps its own source.
+            ts.finishConfigChange(configChangeId);
             finishConfigSyncIfCurrent(seq);
             const resume = resumeAfterSyncRef.current && initializedRef.current;
             resumeAfterSyncRef.current = false;

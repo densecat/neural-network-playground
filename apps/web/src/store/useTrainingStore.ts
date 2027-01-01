@@ -88,6 +88,8 @@ export interface TrainingStore {
     trainingConfigLoading: boolean;
     presetConfigLoading: boolean;
     pendingConfigSource: ConfigChangeSource;
+    /** Counts the changes that have begun. */
+    configChangeId: number;
     runtimeSyncPending: boolean;
     configError: string | null;
     configErrorSource: ConfigChangeSource;
@@ -127,7 +129,8 @@ export interface TrainingStore {
     hydrateDataset: (runId: number, trainPoints: DataPoint[], testPoints: DataPoint[]) => boolean;
     setStepsPerFrame: (n: number) => void;
     beginConfigChange: (source: Exclude<ConfigChangeSource, null>) => void;
-    finishConfigChange: () => void;
+    /** Ends the change only if no newer one has begun since it had this id. */
+    finishConfigChange: (id?: number) => void;
     failConfigChange: (message: string, rejectedRequest?: RejectedConfigRequest) => void;
     retryConfigSync: () => void;
     setWorkerError: (message: string) => void;
@@ -191,6 +194,7 @@ export const useTrainingStore = create<TrainingStore>((set, get) => ({
     trainingConfigLoading: false,
     presetConfigLoading: false,
     pendingConfigSource: null,
+    configChangeId: 0,
     runtimeSyncPending: false,
     configError: null,
     configErrorSource: null,
@@ -340,8 +344,9 @@ export const useTrainingStore = create<TrainingStore>((set, get) => ({
         return true;
     },
     setStepsPerFrame: (n) => set({ stepsPerFrame: normalizeTrainingSpeed(n) }),
-    beginConfigChange: (source) => set({
+    beginConfigChange: (source) => set((state) => ({
         pendingConfigSource: source,
+        configChangeId: state.configChangeId + 1,
         dataConfigLoading: source === 'data',
         networkConfigLoading: source === 'network',
         featuresConfigLoading: source === 'features',
@@ -351,8 +356,8 @@ export const useTrainingStore = create<TrainingStore>((set, get) => ({
         configErrorSource: null,
         rejectedConfigRequest: null,
         workerError: null,
-    }),
-    finishConfigChange: () => set({
+    })),
+    finishConfigChange: (id) => set((state) => id !== undefined && id !== state.configChangeId ? state : {
         pendingConfigSource: null,
         dataConfigLoading: false,
         networkConfigLoading: false,

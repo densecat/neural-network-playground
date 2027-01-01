@@ -1374,6 +1374,24 @@ describe('useTraining', () => {
             .toEqual(['stopTraining', 'startTraining']);
     });
 
+    it('goes on training when the last edit begins while the one before it finishes', async () => {
+        const { result } = renderHook(() => useTraining());
+        await waitFor(() => expect(currentEvidenceStep()).toBe(0));
+        const handler = getStreamHandler();
+        act(() => result.current.play());
+        await resize([5]);
+        act(() => useTrainingStore.getState().beginConfigChange('network'));
+        act(() => handler({ type: 'status', protocolVersion: 2, runId: 1, status: 'paused' }));
+        await waitFor(() => expect(useTrainingStore.getState().status).toBe('running'));
+        expect(useTrainingStore.getState().pendingConfigSource).toBe('network');
+
+        await act(async () => { await usePlaygroundStore.getState().editRecipe((recipe) => setHiddenLayers(recipe, [6])); });
+        act(() => handler({ type: 'status', protocolVersion: 2, runId: 2, status: 'paused' }));
+        await waitFor(() => expect(useTrainingStore.getState().trainedRecipe?.model.hiddenLayers).toEqual([6]));
+        await waitFor(() => expect(useTrainingStore.getState().status).toBe('running'));
+        expect(useTrainingStore.getState().pendingConfigSource).toBeNull();
+    });
+
     it('does not start training after a direct edit while paused, or when pause is pressed during one', async () => {
         const { result } = renderHook(() => useTraining());
         await waitFor(() => expect(currentEvidenceStep()).toBe(0));
