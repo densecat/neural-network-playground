@@ -334,7 +334,11 @@ export function NetworkGraphCanvasView({ controller, onStepWidth }: { readonly c
     );
 
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+    const [observedSize, setObservedSize] = useState({ width: 0, height: 0 });
+    // The plot is never lower than its minimum, but that is observed a frame or more after a layer grew.
+    // Fitting to the old height meanwhile would zoom out, and the next of some quick clicks would miss.
+    const containerSize = useMemo(() => observedSize.width === 0 ? observedSize
+        : { width: observedSize.width, height: Math.max(observedSize.height, plotMinHeight) }, [observedSize, plotMinHeight]);
     // Latest observed size, so the Fit command stays referentially stable.
     const containerSizeRef = useRef(containerSize);
     containerSizeRef.current = containerSize;
@@ -354,9 +358,8 @@ export function NetworkGraphCanvasView({ controller, onStepWidth }: { readonly c
                 ticket = null;
                 const next = pending;
                 if (!next) return;
-                setContainerSize((previous) => {
+                setObservedSize((previous) => {
                     if (Math.abs(previous.width - next.width) < 1 && Math.abs(previous.height - next.height) < 1) return previous;
-                    containerSizeRef.current = next;
                     return next;
                 });
             });

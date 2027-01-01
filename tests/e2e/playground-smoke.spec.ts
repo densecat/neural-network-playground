@@ -316,7 +316,7 @@ for (const width of [1280,390,320]) {
         const before = await identity(page);
         await menu(page, 'Shortcuts & help');
         const dialog = page.getByRole('dialog',{name:'Shortcuts & help'});
-        await expect(dialog.locator('kbd')).toHaveCount(3);
+        await expect(dialog.locator('kbd')).toHaveCount(5);
         const concepts = dialog.getByRole('region',{name:'Concept library'});
         await expect(concepts.locator('details')).toHaveCount(9);
         for (const term of ['Data loss','Checkpoint','Epoch','Train/test split','Learning rate']) {
