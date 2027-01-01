@@ -39,6 +39,18 @@ function errorMessage(error: unknown, fallback: string): string {
         : fallback;
 }
 
+// A prepared document can be visible before the worker has accepted its recipe:
+// while a sync or retry runs, and after a rejection that had no earlier accepted
+// run to restore. Neither may be shared.
+function isSharingBlocked(
+    pending: string | null,
+    preparing: boolean,
+    rejected: PreparedExperimentDocumentV2['identities'] | undefined,
+    active: PreparedExperimentDocumentV2['identities'] | undefined,
+): boolean {
+    return pending !== null || preparing || (rejected !== undefined && rejected === active);
+}
+
 export const ConfigPanel = memo(function ConfigPanel(_props: ConfigPanelProps) {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const mounted = useRef(true);
@@ -46,7 +58,8 @@ export const ConfigPanel = memo(function ConfigPanel(_props: ConfigPanelProps) {
     const importInFlight = useRef(false);
     const errorGeneration = useRef(0);
     const [stage, setStage] = useState<{ document: ValidatedExperimentDocumentV2; name: string; baseRequestId: number } | null>(null);
-    const [setupLink, setSetupLink] = useState<string | null>(null);
+    const activeDocument = usePlaygroundStore((state) => state.access.prepared?.document);
+    const [setupLink, setSetupLink] = useState<{ document: ValidatedExperimentDocumentV2; url: string } | null>(null);
     const target = useRef<{
         requestId: number;
         identities: PreparedExperimentDocumentV2['identities'];
@@ -58,6 +71,20 @@ export const ConfigPanel = memo(function ConfigPanel(_props: ConfigPanelProps) {
     const [isCopying, setIsCopying] = useState(false);
     const [isImporting, setIsImporting] = useState(false);
     const [status, setStatus] = useTimedState<string | null>(null, 2000);
+    const preparing = usePlaygroundStore((state) => state.preparation.status === 'preparing');
+    const activeIdentities = usePlaygroundStore((state) => state.access.prepared?.identities);
+    const rejectedIdentities = useTrainingStore((state) => state.rejectedConfigRequest?.prepared.identities);
+    const sharingBlocked = isSharingBlocked(pending, preparing, rejectedIdentities, activeIdentities);
+    const canShareNow = useCallback(() => {
+        const training = useTrainingStore.getState();
+        const playground = usePlaygroundStore.getState();
+        return !isSharingBlocked(
+            training.pendingConfigSource,
+            playground.preparation.status === 'preparing',
+            training.rejectedConfigRequest?.prepared.identities,
+            playground.access.prepared?.identities,
+        );
+    }, []);
 
     useEffect(() => {
         mounted.current = true;
@@ -115,6 +142,7 @@ export const ConfigPanel = memo(function ConfigPanel(_props: ConfigPanelProps) {
     }, [finishImport, reportError, setStatus]);
 
     const handleExport = useCallback(() => {
+        if (!canShareNow()) return;
         const startErrorGeneration = errorGeneration.current;
         const access = usePlaygroundStore.getState().access;
         if (access.status !== 'ready') {
@@ -138,10 +166,12 @@ export const ConfigPanel = memo(function ConfigPanel(_props: ConfigPanelProps) {
         } finally {
             if (url !== null) URL.revokeObjectURL(url);
         }
-    }, [reportError, reportSuccess]);
+    }, [canShareNow, reportError, reportSuccess]);
 
     const handleCopyUrl = useCallback(async () => {
-        if (copyInFlight.current) return;
+        if (copyInFlight.current || !canShareNow()) return;
+        const owner = usePlaygroundStore.getState().access.prepared?.document;
+        const current = () => canShareNow() && usePlaygroundStore.getState().access.prepared?.document === owner;
         copyInFlight.current = true;
         setIsCopying(true);
         const startErrorGeneration = errorGeneration.current;
@@ -163,7 +193,8 @@ export const ConfigPanel = memo(function ConfigPanel(_props: ConfigPanelProps) {
             const currentUrl = new URL(window.location.href);
             currentUrl.hash = syncResult.value.slice(1);
             const absoluteUrl = currentUrl.href;
-            setSetupLink(absoluteUrl);
+            if (!owner || !current()) return;
+            setSetupLink({ document: owner, url: absoluteUrl });
             const writeText = navigator.clipboard?.writeText;
             if (!writeText) {
                 reportError('$: Could not copy setup link: Clipboard API is unavailable');
@@ -172,15 +203,15 @@ export const ConfigPanel = memo(function ConfigPanel(_props: ConfigPanelProps) {
 
             try {
                 await writeText.call(navigator.clipboard, absoluteUrl);
-                reportSuccess('URL copied!', startErrorGeneration);
+                if (current()) reportSuccess('URL copied!', startErrorGeneration);
             } catch (clipboardError) {
-                reportError(errorMessage(clipboardError, '$: Could not copy setup link'));
+                if (current()) reportError(errorMessage(clipboardError, '$: Could not copy setup link'));
             }
         } finally {
             copyInFlight.current = false;
             if (mounted.current) setIsCopying(false);
         }
-    }, [reportError, reportSuccess]);
+    }, [canShareNow, reportError, reportSuccess]);
 
     const handleImport = useCallback(() => {
         fileInputRef.current?.click();
@@ -276,7 +307,7 @@ export const ConfigPanel = memo(function ConfigPanel(_props: ConfigPanelProps) {
             <h3>Experiment setup</h3><p>Save the recipe and view settings. Evaluated evidence downloads remain in Saved runs.</p>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <Tooltip content="Cause: export saves the exact version-2 experiment recipe and view. Effect: you can replay the same canonical experiment later.">
-                    <button className="btn btn--ghost btn--sm" onClick={handleExport}>
+                    <button className="btn btn--ghost btn--sm" onClick={handleExport} disabled={sharingBlocked}>
                         Export JSON setup
                     </button>
                 </Tooltip>
@@ -294,7 +325,7 @@ export const ConfigPanel = memo(function ConfigPanel(_props: ConfigPanelProps) {
                     <button
                         className="btn btn--ghost btn--sm"
                         onClick={handleCopyUrl}
-                        disabled={isCopying}
+                        disabled={sharingBlocked || isCopying}
                         aria-busy={isCopying}
                     >
                         Copy setup link
@@ -314,7 +345,7 @@ export const ConfigPanel = memo(function ConfigPanel(_props: ConfigPanelProps) {
             </section>}
             {isImporting && <p role="status">Waiting for the worker to acknowledge this setup…</p>}
             {isImporting && configError && <button type="button" onClick={() => useTrainingStore.getState().retryConfigSync()}>Retry synchronization</button>}
-            {setupLink && <label className="setup-link-fallback">Selectable setup link<textarea readOnly value={setupLink} onFocus={(event) => event.currentTarget.select()} /><span>If copying fails, select this link or download the setup JSON above.</span></label>}
+            {!sharingBlocked && setupLink && setupLink.document === activeDocument && <label className="setup-link-fallback">Selectable setup link<textarea readOnly value={setupLink.url} onFocus={(event) => event.currentTarget.select()} /><span>If copying fails, select this link or download the setup JSON above.</span></label>}
             {error && (
                 <div className="config-feedback config-feedback--error" role="alert">
                     {error}

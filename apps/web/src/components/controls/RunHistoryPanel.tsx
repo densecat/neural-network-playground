@@ -318,7 +318,7 @@ function RunHistoryContent({ saveController, onTryVariation, variationDisabled }
                         >
                             Dismiss notice
                         </button>
-                        <ConfirmAction label="Delete earlier runs" title="Delete earlier runs" onConfirm={deleteLegacyStorage}>Delete these stored bytes? Download a copy first; this cannot be undone.</ConfirmAction>
+                        <ConfirmAction key={legacyRaw} label="Delete earlier runs" title="Delete earlier runs" onConfirm={() => deleteLegacyStorage(legacyRaw)}>Delete these stored bytes? Download a copy first; this cannot be undone.</ConfirmAction>
                     </div>
                 </section>
             )}
@@ -352,7 +352,7 @@ function RunHistoryContent({ saveController, onTryVariation, variationDisabled }
                         >
                             Download raw file
                         </button>
-                        <ConfirmAction label="Delete incompatible saved-run file" title="Delete incompatible file" onConfirm={deleteIncompatibleEnvelope}>Delete these stored bytes? Download a copy first; this cannot be undone.</ConfirmAction>
+                        <ConfirmAction key={incompatibleEnvelope.rawJson} label="Delete incompatible saved-run file" title="Delete incompatible file" onConfirm={() => deleteIncompatibleEnvelope(incompatibleEnvelope.rawJson)}>Delete these stored bytes? Download a copy first; this cannot be undone.</ConfirmAction>
                     </div>
                 </section>
             )}

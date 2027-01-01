@@ -41,6 +41,16 @@ export const edgeFilterOptions: ReadonlyArray<{ id: EdgeFilter; label: string }>
 
 const STRONG_EDGE_THRESHOLD = 1.5;
 
+/** The hovered connection with its present weight, or null if it is gone or filtered out. */
+export function resolveEdge(flat: FlatNetworkView | null, edge: EdgeRef | null, filter: EdgeFilter): EdgeRef | null {
+    if (!flat || !edge) return null;
+    const { layerIdx, nodeIdx, prevIdx } = edge;
+    const { layerSizes, weights } = flat;
+    if (layerIdx >= layerSizes.length || nodeIdx >= layerSizes[layerIdx] || prevIdx >= layerSizes[layerIdx - 1]) return null;
+    const weight = weights[layerWeightOffset(layerSizes, layerIdx - 1) + nodeIdx * layerSizes[layerIdx - 1] + prevIdx];
+    return Number.isFinite(weight) && shouldRenderEdge(weight, filter) ? { ...edge, weight } : null;
+}
+
 export function shouldRenderEdge(weight: number, filter: EdgeFilter): boolean {
     if (filter === 'strong') return Math.abs(weight) >= STRONG_EDGE_THRESHOLD;
     if (filter === 'positive') return weight >= 0;

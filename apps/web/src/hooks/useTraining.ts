@@ -816,6 +816,7 @@ export function useTraining(): TrainingHook {
     const mutationPauseResolveRef = useRef<(() => void) | null>(null);
     const mutationPauseRejectRef = useRef<((error: Error) => void) | null>(null);
     const manualActionPendingRef = useRef(false);
+    const queuedPlayRef = useRef<Promise<void> | null>(null);
     const stepsPerFrameRef = useRef(5);
     const isPlayingRef = useRef(false);
     const configSyncSeqRef = useRef(0);
@@ -835,6 +836,7 @@ export function useTraining(): TrainingHook {
     const reportWorkerError = useCallback((error: unknown, fallback: string) => {
         if (!mountedRef.current) return;
         const message = getErrorMessage(error, fallback);
+        queuedPlayRef.current = null;
         mutationPauseRejectRef.current?.(new Error(message));
         mutationPausePromiseRef.current = null;
         mutationPauseResolveRef.current = null;
@@ -1150,6 +1152,7 @@ export function useTraining(): TrainingHook {
                     ts.clearPauseReason();
                     ts.setStatus(msg.status);
                 } else if (msg.status === 'running') {
+                    if (mutationPausePromiseRef.current) return;
                     ts.clearPauseReason();
                     ts.setStatus('running');
                 }
@@ -1216,7 +1219,7 @@ export function useTraining(): TrainingHook {
         const source = requestSource === 'document' ? ts.pendingConfigSource ?? 'setup' : requestSource;
         if (ts.pendingConfigSource !== source) ts.beginConfigChange(source);
         // Edits made on the network keep training going; a later edit in a quick series inherits that.
-        resumeAfterSyncRef.current = source === 'network' && (resumeAfterSyncRef.current || isPlayingRef.current);
+        resumeAfterSyncRef.current = source === 'network' && (resumeAfterSyncRef.current || isPlayingRef.current || queuedPlayRef.current !== null);
         const seq = beginConfigSync();
         const request = nextRequest(prepared);
         const lifecycleEpoch = lifecycleEpochRef.current;
@@ -1379,11 +1382,32 @@ export function useTraining(): TrainingHook {
 
     const play = useCallback(() => {
         const training = useTrainingStore.getState();
-        if (useTrainingStore.getState().runtimeSyncPending
-            || mutationPausePromiseRef.current !== null
+        if (training.runtimeSyncPending || isPlayingRef.current
             || manualActionPendingRef.current
             || training.pendingConfigSource !== null
             || selectCheckpointBranchComplete(training)) {
+            return;
+        }
+
+        const pausing = mutationPausePromiseRef.current;
+        if (pausing !== null) {
+            if (queuedPlayRef.current === pausing) return;
+            queuedPlayRef.current = pausing;
+            const runId = training.evidenceGenerationId;
+            void pausing.then(() => {
+                if (queuedPlayRef.current !== pausing) return;
+                queuedPlayRef.current = null;
+                const current = useTrainingStore.getState();
+                if (mountedRef.current && initializedRef.current && !isPlayingRef.current
+                    && current.evidenceGenerationId === runId && !current.runtimeSyncPending
+                    && !manualActionPendingRef.current && !mutationPausePromiseRef.current
+                    && current.pendingConfigSource === null && !selectCheckpointBranchComplete(current)) {
+                    startTraining();
+                }
+            }, () => {
+                // pauseForMutation reports errors through its original caller.
+                if (queuedPlayRef.current === pausing) queuedPlayRef.current = null;
+            });
             return;
         }
 
@@ -1402,6 +1426,7 @@ export function useTraining(): TrainingHook {
     }, [initializeWorker, reportWorkerError, startTraining]);
 
     const pause = useCallback(() => {
+        queuedPlayRef.current = null;
         if (!isPlayingRef.current && useTrainingStore.getState().status !== 'running') {
             return;
         }
@@ -1471,6 +1496,9 @@ export function useTraining(): TrainingHook {
                 : ts.prepareEvidenceAppend(
                     validateEvidenceAgainstPrepared(directEvidence, expectedPrepared),
                 );
+            // A previously requested paused visual may still be in the
+            // MessagePort queue after the independent Step RPC has committed.
+            discardPendingSnapshot(result.runId, resultRevision, 'step');
             updateFrameBuffer(framePatch, { requireArtifactProvenance: true });
             const frameVersions = getFrameVersions();
             ts.setFrameVersions(frameVersions);
@@ -1666,6 +1694,7 @@ export function useTraining(): TrainingHook {
             configSyncRejectionRef.current = null;
             streamSetupPromiseRef.current = null;
             initializationPromiseRef.current = null;
+            queuedPlayRef.current = null;
             mutationPauseRejectRef.current?.(new Error('Training hook unmounted'));
             mutationPausePromiseRef.current = null;
             mutationPauseResolveRef.current = null;

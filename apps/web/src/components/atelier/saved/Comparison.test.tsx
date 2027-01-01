@@ -45,6 +45,17 @@ it('compares the latest full evaluations at the greatest shared step instead of 
     expect(valuesFor('Test data loss')).toEqual(['0.2000', '0.5000']);
 });
 
+it.each([0.9, 0.6])('does not rank runs on a shared untrained initialization (initial loss %s)', (loss) => {
+    const current = withEvaluations(makeSavedRunRecord(gaussian), [[0, loss], [25, 0.3]]);
+    const baseline = withEvaluations(makeSavedRunRecord(gaussian, baselineId), [[0, 0.9], [20, 0.5]]);
+    compare(current, baseline);
+
+    expect(screen.getByText(/Only the untrained initial step is shared/)).toBeInTheDocument();
+    expect(screen.queryByText(/lower test data loss|equal test data loss/i)).toBeNull();
+    expect(valuesFor('Evaluated step')).toEqual(['25', '20']);
+    expect(valuesFor('Test data loss')).toEqual(['0.3000', '0.5000']);
+});
+
 it('names both saved endpoint steps when the only shared step comes from batch trends', () => {
     const current = withEvaluations(makeSavedRunRecord(gaussian), [[15, 0.2], [35, 0.4]]);
     const baseline = withEvaluations(makeSavedRunRecord(gaussian, baselineId), [[20, 0.5], [40, 0.6]]);
