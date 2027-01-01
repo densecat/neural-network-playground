@@ -1047,6 +1047,33 @@ describe('useTraining', () => {
         expect(useTrainingStore.getState().trainedRecipeSource).toBe('config-sync');
     });
 
+    it('keeps the last Play requested while a manual pause is awaiting its acknowledgement', async () => {
+        const { result } = renderHook(() => useTraining());
+        await waitFor(() => expect(currentEvidenceStep()).toBe(0));
+        act(() => {
+            result.current.play();
+            result.current.pause();
+            result.current.play();
+            result.current.play();
+        });
+        expect(bridge.startRenderLoop).toHaveBeenCalledTimes(1);
+        await act(async () => getStreamHandler()({
+            type: 'status', protocolVersion: 2, runId: 1, status: 'paused',
+        }));
+        expect(bridge.startRenderLoop).toHaveBeenCalledTimes(2);
+        expect(useTrainingStore.getState().status).toBe('running');
+        expect(useTrainingStore.getState().pauseReason).toBeNull();
+    });
+
+    it('installs a same-run visual fence once a validated direct Step commits', async () => {
+        const { result } = renderHook(() => useTraining());
+        await waitFor(() => expect(currentEvidenceStep()).toBe(0));
+        bridge.workerApi.stepExperimentV2.mockResolvedValueOnce(makeV2Result(1, 1, 2));
+        await act(() => result.current.step());
+        expect(currentEvidenceStep()).toBe(1);
+        expect(bridge.discardPendingSnapshot).toHaveBeenCalledWith(1, 1, 'step');
+    });
+
     it('starts and stops the streaming training loop', async () => {
         const { result } = renderHook(() => useTraining());
         await waitFor(() => expect(currentEvidenceStep()).toBe(0));

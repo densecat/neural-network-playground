@@ -207,6 +207,33 @@ describe('NetworkGraphCanvas', () => {
         expect(container.querySelector('.network-tooltip')).toBeNull();
     });
 
+    it('keeps a hovered weight current while the pointer stays still', () => {
+        updateCompiledForTest((compiled) => ({ ...compiled, network: { ...compiled.network, hiddenLayers: [2] } }));
+        const publish = (weight: number) => {
+            updateFrameBuffer({
+                weights: new Float32Array(6).fill(weight),
+                biases: new Float32Array(3),
+                weightLayout: { layerSizes: [2, 2, 1] },
+            });
+            useTrainingStore.setState(getFrameVersions());
+        };
+        act(() => publish(0.5));
+        const { container } = render(<NetworkGraphCanvas />);
+        const canvas = container.querySelector('canvas')!;
+        const text = () => container.querySelector('.network-tooltip')?.textContent ?? '';
+        for (let x = 0; x < 600 && !text().includes('weight:'); x += 10) {
+            for (let y = 0; y < 400 && !text().includes('weight:'); y += 10) {
+                fireEvent.pointerMove(canvas, { clientX: x, clientY: y });
+            }
+        }
+        expect(text()).toContain('Positive weight: 0.500');
+        act(() => publish(-1.25));
+        expect(text()).toContain('Negative weight: -1.250');
+        act(() => useLayoutStore.getState().setEdgeFilter('positive'));
+        expect(text()).toBe('');
+        act(() => useLayoutStore.getState().setEdgeFilter('all'));
+    });
+
     it('names each layer in plain words', () => {
         updateCompiledForTest((compiled) => ({
             ...compiled,
