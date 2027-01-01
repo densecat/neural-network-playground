@@ -40,7 +40,7 @@ function Panel({ recipe, onEdit, onClose }: ChangePanelProps & { recipe: Readonl
     };
     return <section ref={panel} id="change-panel" aria-label="Change the experiment" className="change-panel"
         onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close(); } }}>
-        <p>Every change starts over.</p>
+        <p>Changes restart the network.</p>
         <div className="change-dots">
             <h2>Dots</h2>
             <div className="change-tiles">

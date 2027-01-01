@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     compileObjective,
     Network,
+    NonFiniteNumericalError,
     type CompiledTrainingContractV2,
     type NetworkConfig,
     type ObjectiveSpecV2,
@@ -310,6 +311,129 @@ describe('Network V2 objective-gradient updates', () => {
         expect(network.getRecentGradientSnapshot()).toEqual(before.recentGradient);
     });
 
+    it.each([
+        ['first step', undefined, 1e156],
+        ['corrected variance', undefined, 1e154],
+        ['existing moments', { kind: 'adam', beta1: 0.9, beta2: 0.999, epsilon: 1e-8 }, 1e156],
+        ['optimizer switch', { kind: 'sgd-momentum', momentum: 0.9 }, 1e156],
+    ] as const)('rejects an overflowing Adam update atomically: %s', (_, previous, x) => {
+        const optimizer = { kind: 'adam', beta1: 0.9, beta2: 0.999, epsilon: 1e-8 } as const;
+        const network = makeNetwork();
+        const control = makeNetwork();
+        if (previous) {
+            for (const model of [network, control]) {
+                const warmup = compileTraining(model, regressionObjective, {
+                    optimizer: previous,
+                    learningRate: 0.1,
+                });
+                model.trainBatchV2([[0]], [[0.1]], warmup);
+            }
+        }
+        const training = compileTraining(network, regressionObjective, { optimizer, learningRate: 0.1 });
+        const before = network.createCheckpoint();
+        const recent = network.getRecentGradientSnapshot();
+        const revision = network.getRevision();
+
+        // The bias update is finite, but the later weight has a finite gradient
+        // whose second moment or bias correction overflows.
+        expect(() => network.trainBatchV2([[x]], [[1]], training)).toThrow(NonFiniteNumericalError);
+        expect(network.createCheckpoint()).toEqual(before);
+        expect(network.getRecentGradientSnapshot()).toEqual(recent);
+        expect(network.getRevision()).toBe(revision);
+
+        expect(network.trainBatchV2([[0.25]], [[1]], training))
+            .toEqual(control.trainBatchV2([[0.25]], [[1]], training));
+        expect(network.createCheckpoint()).toEqual(control.createCheckpoint());
+        expect(network.captureSessionState(optimizer)).toEqual(control.captureSessionState(optimizer));
+    });
+
+    it('checks legacy Adam moments after clipping and before committing any parameter', () => {
+        const network = makeNetwork();
+        const training: TrainingConfig = {
+            learningRate: 0.1, batchSize: 1, lossType: 'mse', optimizer: 'adam',
+            momentum: 0, regularization: 'none', regularizationRate: 0, gradientClip: null,
+        };
+        const before = network.createCheckpoint();
+        expect(() => network.trainBatch([[1e156]], [[1]], training)).toThrow(NonFiniteNumericalError);
+        expect(network.createCheckpoint()).toEqual(before);
+        expect(network.getRevision()).toBe(0);
+        network.trainBatch([[1e156]], [[1]], { ...training, gradientClip: 1 });
+        expect(network.getStep()).toBe(1);
+        expect(network.createCheckpoint().vWeights[0][0]).toBeCloseTo(0.001, 12);
+    });
+
+    it.each([
+        [null, -3, -4],
+        [2.5, -1.5, -2],
+        [Number.MIN_VALUE, -0, -0],
+    ] as const)('captures exact legacy Adam gradients with clip %s', (gradientClip, weight, bias) => {
+        const network = makeNetwork({ inputSize: 2 });
+        // The raw gradient has norm 5. At MIN_VALUE the scale underflows to
+        // zero; multiplication must retain the sign of each nonzero input.
+        network.trainBatch([[0.75, 0]], [[2]], {
+            learningRate: 0.1, batchSize: 1, lossType: 'mse', optimizer: 'adam',
+            momentum: 0, regularization: 'none', regularizationRate: 0, gradientClip,
+        });
+        const recent = network.getRecentGradientSnapshot();
+        expect(recent.weightGradients[0][0][0]).toBe(weight);
+        expect(recent.weightGradients[0][0][1]).toBe(0);
+        expect(recent.biasGradients[0][0]).toBe(bias);
+        expect(network.getWeightGrads()).toEqual([[[0, 0]]]);
+        expect(network.getBiasGrads()).toEqual([[0]]);
+    });
+
+    it('preserves warm legacy Adam state through a late failure, retry and restore', () => {
+        const training: TrainingConfig = {
+            learningRate: 0.1, batchSize: 1, lossType: 'mse', optimizer: 'adam',
+            momentum: 0, regularization: 'none', regularizationRate: 0, gradientClip: 2.5,
+        };
+        const network = makeNetwork({ inputSize: 2 });
+        network.trainBatch([[0.75, 0]], [[2]], training);
+        const checkpoint = network.createCheckpoint();
+        const recent = network.getRecentGradientSnapshot();
+        const control = makeNetwork({ inputSize: 2 });
+        control.restoreCheckpoint(checkpoint);
+
+        // The second weight is still zero, so only its proposed variance
+        // overflows, after a finite bias and first weight have been staged.
+        expect(() => network.trainBatch([[0.25, 1e156]], [[1]], { ...training, gradientClip: null }))
+            .toThrow(NonFiniteNumericalError);
+        expect(network.createCheckpoint()).toEqual(control.createCheckpoint());
+        expect(network.getRecentGradientSnapshot()).toEqual(recent);
+        expect(network.getRevision()).toBe(recent.revision);
+        expect(network.getWeightGrads()).toEqual([[[0, 0]]]);
+        expect(network.getBiasGrads()).toEqual([[0]]);
+
+        const resume = (model: Network) => {
+            model.applyGradients(training, 1);
+            // A zero gradient must still decay the existing moments.
+            expect(model.getWeight(0, 0, 0)).not.toBe(checkpoint.weights[0][0]);
+            expect(snapshotNorm(model.getRecentGradientSnapshot())).toBe(0);
+            model.trainBatch([[0.5, -1]], [[-3]], training);
+            return model.createCheckpoint();
+        };
+        const expected = resume(control);
+        expect(resume(network)).toEqual(expected);
+        network.restoreCheckpoint(checkpoint);
+        expect(resume(network)).toEqual(expected);
+    });
+
+    it('does not reject finite Adam values when their diagnostic sum overflows', () => {
+        const network = makeNetwork();
+        network.setWeight(0, 0, 0, 1e308);
+        network.applyGradients({
+            learningRate: 0.1, batchSize: 1, lossType: 'mse', optimizer: 'adam',
+            momentum: 0, regularization: 'l2', regularizationRate: 1e-154, gradientClip: null,
+        }, 1);
+
+        const weight = network.getWeight(0, 0, 0);
+        const variance = network.createCheckpoint().vWeights[0][0] / (1 - 0.999);
+        expect(weight).toBe(1e308);
+        expect(Number.isFinite(variance)).toBe(true);
+        expect(weight + variance).toBe(Infinity);
+        expect(network.getStep()).toBe(1);
+    });
+
     it('preserves the legacy adapter while adding its L2 gradient exactly once', () => {
         const network = makeNetwork();
         network.setWeight(0, 0, 0, 10);
@@ -422,6 +546,74 @@ describe('Network V2 objective-gradient updates', () => {
     });
 });
 
+describe('legacy plain SGD zero-gradient updates', () => {
+    const training: TrainingConfig = {
+        learningRate: 0.5, batchSize: 1, lossType: 'mse', optimizer: 'sgd',
+        momentum: 0.9, regularization: 'none', regularizationRate: 0, gradientClip: null,
+    };
+
+    it.each(['adam', 'sgdMomentum', 'sgd'] as const)('clears evidence and advances after %s', optimizer => {
+        const net = makeNetwork();
+        net.trainBatch([[1]], [[1]], { ...training, optimizer });
+        const before = net.createCheckpoint();
+        expect(snapshotNorm(net.getRecentGradientSnapshot())).toBeGreaterThan(0);
+
+        net.applyGradients(training, 32);
+        expect(net.createCheckpoint()).toEqual({
+            ...before, currentStep: 2, optimizerStep: optimizer === 'sgd' ? 2 : 1,
+            activeOptimizer: 'sgd', hasMomentumState: false, hasAdamState: false,
+            mWeights: [], mBiases: [], vWeights: [], vBiases: [],
+        });
+        expect(net.getRevision()).toBe(2);
+        expect(net.getRecentGradientSnapshot()).toEqual({
+            revision: 2, weightGradients: [[[0]]], biasGradients: [[0]],
+        });
+    });
+
+    it('rejects an overflowing normalization reciprocal even with empty accumulators', () => {
+        const net = makeNetwork();
+        net.trainBatch([[1]], [[1]], { ...training, optimizer: 'adam' });
+        const before = net.createCheckpoint();
+        const recent = net.getRecentGradientSnapshot();
+        expect(() => net.applyGradients(training, Number.MIN_VALUE)).toThrow(
+            expect.objectContaining({ path: 'weightGradients[0][0]', value: Number.NaN }),
+        );
+        expect(net.createCheckpoint()).toEqual(before);
+        expect(net.getRecentGradientSnapshot()).toEqual(recent);
+        expect(net.getRevision()).toBe(recent.revision);
+    });
+
+    it('preserves signed zeros when every gradient underflows during normalization', () => {
+        const net = makeNetwork({ inputSize: 2 });
+        net.setWeight(0, 0, 0, -0);
+        net.forward([1, -1]);
+        net.backward([Number.MIN_VALUE], 'mse');
+        net.applyGradients(training, 8);
+
+        expect(net.getWeight(0, 0, 0)).toBe(-0);
+        expect(net.getWeightGrads()[0][0][0]).toBe(-0);
+        expect(net.getWeightGrads()[0][0][1]).toBe(0);
+        expect(net.getBiasGrads()[0][0]).toBe(-0);
+        expect(net.getRecentGradientSnapshot()).toEqual({
+            revision: 2, weightGradients: [[[0, 0]]], biasGradients: [[0]],
+        });
+    });
+
+    it('does not skip a lone final weight or bias gradient', () => {
+        const net = makeNetwork({ hiddenLayers: [2] });
+        net.setWeight(0, 1, 0, 2);
+        // Opposite output deltas cancel the bias, not the last weight.
+        net.trainBatch([[1], [-1]], [[1], [-1]], training);
+        expect(net.getWeight(1, 0, 1)).toBe(2);
+        expect(net.getRecentGradientSnapshot().weightGradients[1][0]).toEqual([0, -4]);
+
+        const biasOnly = makeNetwork({ hiddenLayers: [2] });
+        biasOnly.trainBatch([[1]], [[1]], training);
+        expect(biasOnly.getBias(1, 0)).toBe(1);
+        expect(biasOnly.getRecentGradientSnapshot().biasGradients).toEqual([[0, 0], [-2]]);
+    });
+});
+
 describe('Network V2 objective evidence', () => {
     it('uses the same true-MSE data loss for training, evaluation, and prediction trace', () => {
         const network = makeNetwork();
@@ -487,6 +679,16 @@ describe('Network V2 objective evidence', () => {
         expect(probe.parameterPositionCount).toBe(49);
         expect(probe.objectives).toHaveLength(49);
         expect(probe.centerObjective).toBeCloseTo(expectedCenter, 6);
+    });
+
+    it('rejects non-finite projected objective cells without mutating the live model', () => {
+        const network = makeNetwork({ inputSize: 2 });
+        network.setWeight(0, 0, 0, 1e21);
+        const before = network.createCheckpoint();
+        const training = compileTraining(network, regressionObjective);
+        expect(() => network.probeObjectiveLandscape([[1, 0]], [[0]], training))
+            .toThrow(NonFiniteNumericalError);
+        expect(network.createCheckpoint()).toEqual(before);
     });
 
     it('rejects an incompatible mutated objective before evaluation, trace, or landscape evidence', () => {

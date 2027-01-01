@@ -10,6 +10,10 @@ Hands on the network.
 - **Change** opens the dots, their messiness, the inputs and the number of layers beside the network. Each dot shape and input shows a small picture, and every choice works at once.
 - **Undo and redo** for these changes, as buttons and with Ctrl/⌘ Z. They bring back the exact earlier experiment.
 
+### Fixed
+
+- The spiral lesson no longer gets stuck near guessing. Its preset now uses a wider network that learns the spiral, usually within 1,000 tries, and the last step says to press Play and wait for "Got it."
+
 ## 2.1.0
 
 One screen that visibly learns.
