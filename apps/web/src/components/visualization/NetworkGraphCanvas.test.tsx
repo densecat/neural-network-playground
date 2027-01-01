@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import {
     NetworkGraphCanvas,
@@ -262,6 +263,79 @@ describe('NetworkGraphCanvas', () => {
         vi.unstubAllGlobals();
         // Neuron outlines are curves too, and the same in every case.
         expect([negative - strong, all - strong]).toEqual([1, 4]);
+    });
+
+    function publishWeights(weights: number[], hidden = 2) {
+        act(() => {
+            updateFrameBuffer({
+                weights: new Float32Array(weights),
+                biases: new Float32Array(hidden + 1),
+                weightLayout: { layerSizes: [2, hidden, 1] },
+            });
+            useTrainingStore.setState(getFrameVersions());
+        });
+    }
+
+    /** Renders a 2-2-1 graph and counts changed-edge strokes caused by an action. */
+    function renderCountingHighlights() {
+        updateCompiledForTest((compiled) => ({ ...compiled, network: { ...compiled.network, hiddenLayers: [2] } }));
+        const ctx = createMockContext();
+        let highlights = 0;
+        ctx.stroke = vi.fn(() => {
+            if (ctx.strokeStyle.endsWith('0.95)')) highlights++;
+        });
+        HTMLCanvasElement.prototype.getContext = vi.fn(
+            () => ctx as unknown as CanvasRenderingContext2D,
+        ) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+        vi.stubGlobal('Path2D', class { moveTo() {} lineTo() {} closePath() {} arc() {} bezierCurveTo() {} });
+        render(<StrictMode><NetworkGraphCanvas /></StrictMode>);
+        return (change: () => void) => {
+            highlights = 0;
+            change();
+            return highlights;
+        };
+    }
+
+    const WEIGHTS_A = [0.3, -0.5, 0.7, -0.2, 0.9, -0.4];
+    const WEIGHTS_B = [0.8, -0.5, 0.7, -0.2, 0.9, -0.4];
+
+    it('keeps changed connections highlighted until the next weights arrive', () => {
+        const highlights = renderCountingHighlights();
+        expect(highlights(() => publishWeights(WEIGHTS_A))).toBe(0);
+        expect(highlights(() => publishWeights(WEIGHTS_B))).toBe(1);
+        expect(highlights(() => act(() => useLayoutStore.setState({ graphView: 'activations' })))).toBe(1);
+        expect(highlights(() => act(() => useTrainingStore.setState({ neuronGridsVersion: -1 })))).toBe(1);
+        expect(highlights(() => publishWeights(WEIGHTS_B))).toBe(0);
+        vi.unstubAllGlobals();
+    });
+
+    it('highlights weights that changed in place', () => {
+        const highlights = renderCountingHighlights();
+        const weights = new Float32Array(WEIGHTS_A);
+        const publish = () => act(() => {
+            updateFrameBuffer({ weights, biases: new Float32Array(3), weightLayout: { layerSizes: [2, 2, 1] } });
+            useTrainingStore.setState(getFrameVersions());
+        });
+        publish();
+        weights[0] = 0.8;
+        expect(highlights(publish)).toBe(1);
+        vi.unstubAllGlobals();
+    });
+
+    it('drops the highlight when the network shape or model generation changes', () => {
+        const highlights = renderCountingHighlights();
+        publishWeights(WEIGHTS_A);
+        publishWeights(WEIGHTS_B);
+        const reshaped = highlights(() => {
+            act(() => updateCompiledForTest((compiled) => ({ ...compiled, network: { ...compiled.network, hiddenLayers: [3] } })));
+            publishWeights([...WEIGHTS_A, 0.1, 0.2, 0.3], 3);
+        });
+        expect(reshaped).toBe(0);
+        expect(highlights(() => publishWeights([...WEIGHTS_B, 0.1, 0.2, 0.3], 3))).toBe(1);
+        act(() => useTrainingStore.setState({ evidenceGenerationId: 2 }));
+        expect(highlights(() => act(() => useLayoutStore.setState({ graphView: 'activations' })))).toBe(0);
+        act(() => useTrainingStore.setState({ evidenceGenerationId: null }));
+        vi.unstubAllGlobals();
     });
 
     it('keeps architecture edit controls out of the topology stage', () => {
