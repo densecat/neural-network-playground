@@ -51,7 +51,7 @@ describe('ConfigPanel strict V2 transport', () => {
     beforeEach(async () => {
         vi.restoreAllMocks();
         vi.useRealTimers();
-        useTrainingStore.setState({ pendingConfigSource: null, configError: null, workerError: null, trainedRecipeFingerprint: null, trainedRecipeSource: null });
+        useTrainingStore.setState({ pendingConfigSource: null, configError: null, workerError: null, trainedRecipeFingerprint: null, trainedRecipeSource: null, rejectedConfigRequest: null });
         window.history.replaceState(null, '', '/');
         const restored = await usePlaygroundStore.getState()
             .replaceDocument(DEFAULT_EXPERIMENT_DOCUMENT);
@@ -360,6 +360,82 @@ describe('ConfigPanel strict V2 transport', () => {
         fireEvent.click(download);
         const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
         expect(await blob.text()).toEqual(encodeExperimentJson(applied.document));
+    });
+
+    // Mirrors the failed config sync in useTraining: record the rejected request, and
+    // restore the accepted setup only when an earlier run was acknowledged.
+    async function applyThenReject() {
+        const accepted = currentPrepared()!;
+        const { document } = await stageSetup();
+        fireEvent.click(screen.getByRole('button', { name: 'Apply imported setup' }));
+        await waitFor(() => expect(currentPrepared()?.document).toEqual(document));
+        const imported = currentPrepared()!;
+        const request = {
+            runRequestId: usePlaygroundStore.getState().runRequestId,
+            runRequestSource: 'document' as const,
+            prepared: imported,
+        };
+        const reject = () => useTrainingStore.getState().failConfigChange('Worker refused setup', request);
+        return { accepted, imported, reject };
+    }
+
+    it('shares the restored setup after the worker rejects an import, but not while a retry runs', async () => {
+        render(<ConfigPanel onReset={vi.fn()} />);
+        const copy = screen.getByRole('button', { name: 'Copy setup link' });
+        const download = screen.getByRole('button', { name: 'Export JSON setup' });
+        const { accepted, imported, reject } = await applyThenReject();
+        act(() => {
+            reject();
+            usePlaygroundStore.getState().restoreAcknowledgedDocument(accepted);
+        });
+        const restored = currentPrepared()!;
+        expect(restored.document.recipe).toEqual(accepted.document.recipe);
+        expect(restored.document.recipe).not.toEqual(imported.document.recipe);
+        expect(copy).toBeEnabled();
+        expect(download).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Import JSON' })).toBeDisabled();
+        await act(async () => { fireEvent.click(copy); });
+        expect(window.location.hash).toBe(encodeExperimentUrl(restored.document));
+        expect(screen.getByLabelText(/Selectable setup link/)).toHaveValue(window.location.href);
+        expect(navigator.clipboard.writeText).toHaveBeenCalledWith(window.location.href);
+        fireEvent.click(download);
+        const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
+        expect(await blob.text()).toEqual(encodeExperimentJson(restored.document));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Retry synchronization' }));
+        expect(useTrainingStore.getState().pendingConfigSource).toBe('setup');
+        expect(copy).toBeDisabled();
+        expect(download).toBeDisabled();
+        expect(screen.queryByLabelText(/Selectable setup link/)).toBeNull();
+        fireEvent.click(copy);
+        fireEvent.click(download);
+        expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1);
+        expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps sharing blocked while the rejected import is still active, even after a remount', async () => {
+        const first = render(<ConfigPanel onReset={vi.fn()} />);
+        const { imported, reject } = await applyThenReject();
+        act(reject);
+        const expectBlocked = () => {
+            expect(currentPrepared()?.identities).toBe(imported.identities);
+            const copy = screen.getByRole('button', { name: 'Copy setup link' });
+            const download = screen.getByRole('button', { name: 'Export JSON setup' });
+            expect(copy).toBeDisabled();
+            expect(download).toBeDisabled();
+            fireEvent.click(copy);
+            fireEvent.click(download);
+            expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
+            expect(URL.createObjectURL).not.toHaveBeenCalled();
+        };
+        expectBlocked();
+        await act(async () => {
+            await usePlaygroundStore.getState().editView((view) => ({ ...view, showTestData: !view.showTestData }));
+        });
+        expectBlocked();
+        first.unmount();
+        render(<ConfigPanel onReset={vi.fn()} />);
+        expectBlocked();
     });
 
     it('ignores clipboard completion from a no-longer-active document', async () => {
