@@ -309,7 +309,7 @@ export function NetworkGraphCanvasView({ controller, onStepWidth }: { readonly c
     const zoomRef = useRef(viewport.zoom);
     zoomRef.current = viewport.zoom;
     const dragRef = useRef<{ pointerId: number; x: number; y: number; startX: number; startY: number; moved: boolean } | null>(null);
-    const previousWeightsRef = useRef<Float32Array | null>(null);
+    const changedEdgesRef = useRef<{ model: string; version: number; weights: Float32Array; keys: Set<string> } | null>(null);
 
     const activeFeatures = useMemo(() => getActiveFeatures(features), [features]);
     const activeFeatureLabels = useMemo(
@@ -641,10 +641,21 @@ export function NetworkGraphCanvasView({ controller, onStepWidth }: { readonly c
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, logicalW, logicalH);
 
-        const changedEdgeKeys = flat
-            ? computeChangedEdgeKeys(previousWeightsRef.current, flat.weights, flat.layerSizes)
-            : new Set<string>();
-        previousWeightsRef.current = flat ? new Float32Array(flat.weights) : null;
+        // Compare only when new parameters arrive, so other repaints keep the highlight.
+        let changed = flat ? changedEdgesRef.current : null;
+        if (flat) {
+            const model = `${generation}/${flat.layerSizes.join(',')}`;
+            if (changed?.model !== model || changed.version !== paramsVersion) {
+                const previous = changed?.model === model ? changed.weights : null;
+                changed = {
+                    model,
+                    version: paramsVersion,
+                    weights: new Float32Array(flat.weights),
+                    keys: computeChangedEdgeKeys(previous, flat.weights, flat.layerSizes),
+                };
+            }
+        }
+        changedEdgesRef.current = changed;
 
         ctx.save();
         ctx.translate(viewport.panX, viewport.panY);
@@ -652,7 +663,7 @@ export function NetworkGraphCanvasView({ controller, onStepWidth }: { readonly c
         paintEdges(ctx, nodePositions, flat, currentEdge, edgeFilter, {
             highlightedEdgeKeys: controller.model.kind === 'selected' ? controller.model.highlightedEdgeKeys : undefined,
             viewMode,
-            changedEdgeKeys,
+            changedEdgeKeys: changed?.keys,
             nodeActivationByKey,
         });
         paintNodes(ctx, nodePositions, flat, { nodeHealthByKey: viewMode === 'activations' ? nodeHealthByKey : undefined, geometry, selectedNode: controller.selectedNode, palette });
@@ -675,6 +686,7 @@ export function NetworkGraphCanvasView({ controller, onStepWidth }: { readonly c
         // weights mutate in place inside the Float32Array.
         paramsVersion,
         neuronGridsVersion,
+        generation,
         controller.model,
         controller.selectedNode,
         geometry,
